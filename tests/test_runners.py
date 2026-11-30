@@ -310,3 +310,117 @@ def test_morfeus_sterimol_needs_atoms(tmp_path):
     fake = {"morfeus/__init__.py": FAKE_MORFEUS, "numpy/__init__.py": "def array(x, dtype=None):\n    return x\n"}
     result, _ = _run("morfeus_runner", {"structures": str(folder / "*.sdf")}, tmp_path, fake)
     assert result.returncode != 0 and "Atom 1" in result.stdout
+
+
+# FAMEX's command line (famex.cli.cli): main.main(args=...) and _save_run_output(results, ...).
+FAKE_FAMEX_CLI = """
+import json, os
+
+class Atoms:
+    def __init__(self, energy):
+        self.info = {"potential_energy": energy}
+
+def _save_run_output(results, *args, **kwargs):
+    return None
+
+class _Main:
+    def main(self, args, standalone_mode=False, prog_name=None):
+        with open("calls.jsonl", "a") as handle:
+            handle.write(json.dumps(args) + "\\n")
+        if any("bad" in a for a in args):
+            raise RuntimeError("Failed to load backend")
+        out = args[args.index("--output") + 1]
+        with open(out, "w") as handle:
+            handle.write("1\\ncharge=0 spin=2\\nH 0 0 0\\n")
+        if args[0] == "path":
+            frames = [Atoms(-10.0), Atoms(-9.0), Atoms(-9.5)]
+            results = {"trajectory": frames, "optimized_atoms": frames, "converged": True}
+        else:
+            results = {"optimized_atoms": Atoms(-27.211386245988), "converged": True,
+                       "steps_taken": 7}
+            if "--freq" in args:
+                imaginary = [-350.0] if args[0] == "ts" else []
+                results["frequency_analysis"] = {
+                    "ts_analysis": {"n_imaginary_frequencies": len(imaginary),
+                                    "imaginary_frequencies": imaginary},
+                    "thermodynamic_properties": {"free_energy_correction": 0.5}}
+        _save_run_output(results, out)
+
+main = _Main()
+"""
+FAMEX_FAKES = {"famex/__init__.py": "", "famex/cli/__init__.py": "", "famex/cli/cli.py": FAKE_FAMEX_CLI}
+
+
+def test_famex_minima_one_call_per_molecule_and_table(tmp_path):
+    csv_file = tmp_path / "mols.csv"
+    csv_file.write_text("smiles,code_name,charge\nCCO,ethanol,\nbad,broken,\n[NH4+],ammonium,1\n")
+    result, out = _run("famex_runner", {"molecules": str(csv_file), "backend": "tblite", "freq": True},
+                       tmp_path, FAMEX_FAKES)
+    assert result.returncode == 0, result.stderr
+    calls = _calls(out / "calls.jsonl")
+    assert [c[:3] for c in calls] == [["minima", "--strategy", "local"]] * 3
+    assert calls[0][3] == "CCO" and calls[0][calls[0].index("--embedder") + 1] == "rdkit"
+    assert calls[0][calls[0].index("--backend") + 1] == "tblite" and "--freq" in calls[0]
+    assert calls[2][calls[2].index("--default-charge") + 1] == "1"
+    rows = {r["name"]: r for r in __import__("csv").DictReader((out / "famex_results.csv").open())}
+    assert rows["ethanol"]["status"] == "ok" and float(rows["ethanol"]["energy_Eh"]) == pytest.approx(-1.0)
+    assert rows["ethanol"]["n_imaginary"] == "0" and float(rows["ethanol"]["G_correction_eV"]) == 0.5
+    assert rows["broken"]["status"] == "failed" and "broken" in result.stdout
+    # LUCI's SDF copy needs mult= next to FAMEX's spin=.
+    assert "mult=2" in (out / "ethanol_famex_minima_local.xyz").read_text()
+    # A second run replaces the rows of the same molecules and keeps the others.
+    csv_file.write_text("smiles,code_name\nCCO,ethanol\n")
+    _run("famex_runner", {"molecules": str(csv_file)}, tmp_path, FAMEX_FAKES)
+    names = [r["name"] for r in __import__("csv").DictReader((out / "famex_results.csv").open())]
+    assert sorted(names) == ["ammonium", "broken", "ethanol"]
+
+
+def test_famex_structures_records_and_charges(tmp_path):
+    folder = tmp_path / "st"
+    folder.mkdir()
+    (folder / "ens.sdf").write_text(SDF + SDF)
+    (folder / "ion.sdf").write_text(SDF.replace(">  <Real charge>\n1\n\n", "").replace(
+        "M  END", "M  CHG  1   1  -1\nM  END"))
+    result, out = _run("famex_runner", {"structures": str(folder / "*.sdf")}, tmp_path, FAMEX_FAKES)
+    assert result.returncode == 0, result.stderr
+    calls = _calls(out / "calls.jsonl")
+    outputs = [c[c.index("--output") + 1] for c in calls]
+    assert outputs == ["ens_1_famex_minima_local.xyz", "ens_2_famex_minima_local.xyz",
+                       "ion_famex_minima_local.xyz"]
+    first = Path(calls[0][3]).read_text().splitlines()
+    assert first[0] == "2" and first[1] == "charge=1 spin=2"
+    assert Path(calls[2][3]).read_text().splitlines()[1] == "charge=-1 spin=2"
+    # Only the first structure of each file; the user's charge wins.
+    result, out = _run("famex_runner", {"structures": str(folder / "*.sdf"), "conformers": "first",
+                                        "charge": 0}, tmp_path, FAMEX_FAKES)
+    calls = _calls(out / "calls.jsonl")[3:]
+    assert len(calls) == 2 and calls[0][calls[0].index("--default-charge") + 1] == "0"
+    assert Path(calls[0][3]).read_text().splitlines()[1] == "charge=0 spin=2"
+
+
+def test_famex_ts_methods(tmp_path):
+    reactant, product = tmp_path / "r.sdf", tmp_path / "p.sdf"
+    reactant.write_text(SDF)
+    product.write_text(SDF)
+    result, _ = _run("famex_runner", {"method": "ts_cineb", "structures": str(reactant)}, tmp_path,
+                     FAMEX_FAKES)
+    assert result.returncode == 1 and "reactant and a product" in result.stderr
+    result, out = _run("famex_runner", {"method": "ts_cineb", "reactant": str(reactant),
+                                        "product": str(product), "name": "sn2", "npoints": 7,
+                                        "direction": "both", "freq": True}, tmp_path, FAMEX_FAKES)
+    assert result.returncode == 0, result.stderr
+    call = _calls(out / "calls.jsonl")[0]
+    assert call[:3] == ["ts", "--strategy", "cineb"] and "--product" in call
+    assert call[call.index("--npoints") + 1] == "7" and "--direction" not in call  # path-only flag
+    assert call[call.index("--output") + 1] == "sn2_famex_ts_cineb.xyz"
+    result, out = _run("famex_runner", {"method": "path_neb", "reactant": str(reactant),
+                                        "product": str(product), "freq": True}, tmp_path, FAMEX_FAKES)
+    call = _calls(out / "calls.jsonl")[1]
+    assert call[:3] == ["path", "--strategy", "neb"] and call[3].endswith("r.xyz") \
+        and call[4].endswith("p.xyz") and "--freq" not in call
+    rows = list(__import__("csv").DictReader((out / "famex_results.csv").open()))
+    ts_row, path_row = rows
+    assert ts_row["n_imaginary"] == "1" and ts_row["imaginary_cm-1"] == "350.0" and ts_row["status"] == "ok"
+    assert path_row["highest_image"] == "1"
+    assert float(path_row["barrier_kcal_mol"]) == pytest.approx(23.06, abs=0.01)
+    assert float(path_row["reverse_barrier_kcal_mol"]) == pytest.approx(11.53, abs=0.01)

@@ -25,7 +25,8 @@ from ..registry.model import COST_LABELS, MODE_LABELS
 
 KNOWLEDGE_DIR = Path(__file__).resolve().parent / "knowledge"
 # Upstream documentation files that cover several LUCI programs.
-UPSTREAM = {"aqme_csearch": "aqme", "aqme_cmin": "aqme", "aqme_qdescp": "aqme"}
+UPSTREAM = {"aqme_csearch": "aqme", "aqme_cmin": "aqme", "aqme_qdescp": "aqme",
+            "famex_minima": "famex", "famex_ts": "famex"}
 CHUNK = 2600
 
 APP_MAP = """\
@@ -45,7 +46,7 @@ THE WINDOW
   · "Execution console" at the bottom: the live output of the run; "[LUCI]" lines are LUCI's own messages.
 - Run: LUCI checks the input first (see STANDARD INPUTS), then runs the program in its environment and streams its output. Stop ends the run and everything it started (Windows: taskkill of the whole tree). Several programs can run at the same time on different pages.
 - Menus: File > Save workflow... / Load workflow... (a JSON with the layer, program and every field; LUCI 0.1 workflows load too) / Exit. Tools > Environments... (every environment with install / update / uninstall) and Tools > Settings... Help > About LUCI.
-- Tools > Settings: Gaussian 16 folder, ORCA folder, g-xTB executable (only Linux programs use them), Hugging Face token (UMA weights for ThermoMLIP and TS-tools MLIP), OpenAI API key (this assistant), Results folder (default for results), pixi executable (automatic otherwise), "Restricted network" (firewalls that block the conda/PyPI name mapping download).
+- Tools > Settings: Gaussian 16 folder, ORCA folder, g-xTB executable (only Linux programs use them), Hugging Face token (UMA weights for FAMEX, ThermoMLIP and TS-tools MLIP), OpenAI API key (this assistant), Results folder (default for results), pixi executable (automatic otherwise), "Restricted network" (firewalls that block the conda/PyPI name mapping download).
 - Installing: the Install button opens a window with the progress (expected download size, a heartbeat every 15 s because pixi prints nothing while it works) and a Stop button. An interrupted install leaves the program "Not installed" and the next install cleans it.
 """
 
@@ -66,7 +67,7 @@ ENVIRONMENTS AND INSTALLATION
 - Each program has its own pixi environment (AQME's three modules share one). Programs are never installed together, so one program's versions never break another. Each environment ships with a pixi.lock: everyone installs exactly the same versions (pixi install --frozen), nothing is solved on the user's computer.
 - The user never needs pixi: LUCI uses the one on PATH or downloads a pinned copy into its own folder. LUCI's folder: %LOCALAPPDATA%\\LUCI on Windows, ~/.local/share/luci on Linux (LUCI_HOME changes it). Environments go to <LUCI folder>/envs/<key>.
 - AQME 2.1 and ROBERT are installed from GitHub: Git must be installed on Windows (git-scm.com, default options). If git cannot reach GitHub, LUCI downloads a zip instead.
-- Sizes: AQME ~2 GB, ROBERT ~1.5 GB, MolSimplify ~1.5 GB, thermoGNN ~3 GB, racerTS ~600 MB, Morfeus ~500 MB, DBSTEP and GoodVibes ~300 MB. Open Babel is in the AQME, Auto-QChem, MolSimplify, DBSTEP, racerTS, Morfeus and TS-tools environments (used to convert structures to SDF).
+- Sizes: FAMEX ~6 GB on Linux (CUDA libraries of PyTorch) and ~2 GB on Windows, AQME ~2 GB, ROBERT ~1.5 GB, MolSimplify ~1.5 GB, thermoGNN ~3 GB, racerTS ~600 MB, Morfeus ~500 MB, DBSTEP and GoodVibes ~300 MB. Open Babel is in the AQME, Auto-QChem, MolSimplify, DBSTEP, racerTS, Morfeus, FAMEX and TS-tools environments (used to convert structures to SDF).
 - "Update available": this LUCI version ships a newer environment definition; Update reinstalls it. Uninstall deletes only that environment (files and results are kept).
 - Linux only: TS-tools, ThermoMLIP, and CREST inside AQME (on Windows, CSEARCH works with RDKit; CREST is Linux/WSL only). Coming soon (code not public yet): TS-tools g-xTB, TS-tools MLIP, BoReact.
 - Typical install problems: no internet or a proxy (pixi cannot download; try "Restricted network" in Settings behind firewalls), Git missing (AQME, ROBERT), antivirus locking files (retry), very little disk space.
@@ -78,7 +79,7 @@ COMMAND LINE (the window runs exactly these commands; the Command preview shows 
 - luci <layer> --backend <program> [--variant V] [--molecules F.csv | --molecule SMILES --code-name N | --structures DIR] [--skip-invalid] [--output-dir D] [--dry-run] -- <native flags of the program>
 - Everything after "--" goes to the program unchanged, with its own flag names (so its documentation applies as is). --dry-run prints the command without running.
 - luci programs [--layer L] [--have smiles,structures,qm_output,reaction,table]; luci env list | install <program> | update <program> | uninstall <program> | path; luci check molecules.csv | folder (checks the CSV/names or the structure files without running).
-- Examples: luci struct --backend aqme_csearch --molecules mols.csv -- --program rdkit --sample 25 ; luci feat --backend dbstep --structures ligands/ -- --sterimol --atom1 1 --atom2 2 ; luci struct --backend racerts --structures ts_guesses/ -- --task ts --reacting_atoms "2 3 4" ; luci feat --backend morfeus --structures conformers/ -- --descriptors "[sterimol,buried_volume]" --atom_1 1 --atom_2 2 ; luci thermo --backend goodvibes -- "outputs/*.log" -q --temp 353.15.
+- Examples: luci struct --backend aqme_csearch --molecules mols.csv -- --program rdkit --sample 25 ; luci feat --backend dbstep --structures ligands/ -- --sterimol --atom1 1 --atom2 2 ; luci struct --backend racerts --structures ts_guesses/ -- --task ts --reacting_atoms "2 3 4" ; luci struct --backend famex_minima --molecules mols.csv -- --backend aimnet2 --freq ; luci react --backend famex_ts --structures ts_guesses/ -- --method ts_local --freq ; luci react --backend famex_ts -- --method ts_cineb --reactant r.xyz --product p.xyz ; luci feat --backend morfeus --structures conformers/ -- --descriptors "[sterimol,buried_volume]" --atom_1 1 --atom_2 2 ; luci thermo --backend goodvibes -- "outputs/*.log" -q --temp 353.15.
 - LUCI 0.1 commands still work (luci --conf --aqme ..., luci gopt ..., luci --pred --robert ...).
 - Exit codes: the program's own; 128+signal when it was stopped or crashed; LUCI says "crashed (killed by the system)" for segmentation faults (a bug or missing library in the program, not the input).
 """

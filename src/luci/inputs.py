@@ -27,7 +27,8 @@ from .chem.molecules import (
     MoleculeSet, dropped_columns, format_report, read_molecules, single_molecule, write_native,
 )
 from .chem.structures import (
-    FolderResult, StructureFile, format_folder_report, prepare_folder,
+    STRUCTURE_SUFFIXES, SUFFIX_LIST, FolderResult, StructureFile, format_folder_report,
+    plan_file, prepare_folder,
 )
 from .registry import ENV_BY_KEY, InputMode, ProgramSpec
 
@@ -249,6 +250,105 @@ def _structures(program: ProgramSpec, inputs: LuciInputs, base: Path, result: Ma
     pattern = mode.pattern if mode.pattern and mode.pattern != "*" else "*.sdf"
     result.tokens = _input_tokens(mode, str(prepared.folder / pattern))
     return result
+
+
+def structure_option_values(program: ProgramSpec, native: list[str], style: str = "gnu"):
+    """(index, prefix, option, value) of every structure-file option set in ``native``."""
+    from .commands import flag_for
+    wanted = {flag_for(o.native_flag or o.key, style): o for o in program.options
+              if o.kind == "path" and o.structure}
+    found = []
+    for index, token in enumerate(native):
+        name, equals, value = token.partition("=")
+        if equals and name in wanted:
+            found.append((index, name + "=", wanted[name], value))
+        elif token in wanted and index + 1 < len(native):
+            found.append((index + 1, "", wanted[token], native[index + 1]))
+    return found
+
+
+STRUCTURE_OPTION_MANIFEST = ".luci-structure-options.json"
+
+
+def prepare_structure_options(program: ProgramSpec, native: list[str], work_dir: Path, *,
+                              style: str = "gnu", converter=None,
+                              dry_run: bool = False) -> tuple[list[str], list[str]]:
+    """Single structure files given in options (FAMEX's reactant and product) -> SDF.
+
+    Each file is read like the files of a structures folder: SDF is used as it is,
+    Gaussian/ORCA files give their last geometry with its charge and multiplicity,
+    the rest is converted by Open Babel in the program's environment. The SDF goes to
+    ``work_dir/<option>/`` and replaces the path in the returned tokens. Files LUCI did
+    not write there are never replaced. Returns (tokens, report lines).
+    """
+    found = structure_option_values(program, native, style)
+    if not found:
+        return native, []
+    tokens = list(native)
+    lines: list[str] = []
+    summary: list[str] = []
+    jobs: list[StructureFile] = []
+    written: dict[Path, list[str]] = {}
+    for index, prefix, option, value in found:
+        path = Path(value).expanduser()
+        if not path.is_file():
+            raise InputError(f"{option.label}: {value} is not a file. Choose one 3D structure "
+                             f"file ({SUFFIX_LIST}).")
+        if path.suffix.lower() not in STRUCTURE_SUFFIXES:
+            raise InputError(f"{option.label}: LUCI cannot read {path.name}. Use {SUFFIX_LIST}.")
+        item = plan_file(path)
+        errors = [issue.text() for issue in item.issues if issue.level == "error"]
+        if errors or not item.ok:
+            raise InputError(f"{option.label} ({path.name}): " + " ".join(errors or ["cannot be used."]))
+        for issue in item.issues:
+            lines.append(f"{option.label} ({path.name}) {issue.level.upper()}: {issue.text()}")
+        if item.structures > 1:
+            lines.append(f"{option.label} ({path.name}): {item.structures} structures in the file, "
+                         "the first one is used.")
+        summary.append(f"{option.label}: {path.name}")
+        if item.action == "use":
+            continue
+        folder = work_dir / _file_name(option.key)
+        item.target = folder / (_file_name(path.stem) + ".sdf")
+        tokens[index] = prefix + str(item.target)
+        verb = "will be converted" if dry_run else "converted"
+        lines.append(f"{path.name} {verb} to SDF with Open Babel ({item.target})")
+        jobs.append(item)
+        written.setdefault(folder, []).append(item.target.name)
+    lines.insert(0, "; ".join(summary))
+    if dry_run or not jobs:
+        return tokens, lines
+    for folder, names in written.items():
+        folder.mkdir(parents=True, exist_ok=True)
+        manifest = _load_option_manifest(folder)
+        for name in names:
+            if (folder / name).exists() and name not in manifest:
+                raise InputError(f"{folder / name} exists and was not made by LUCI; it is left "
+                                 "alone. Move it, or choose another output folder.")
+    if converter is None:
+        raise InputError("No converter available for these structures.")
+    converter(jobs, work_dir)
+    failed = [f"{item.source.name}: " + " ".join(i.text() for i in item.issues if i.level == "error")
+              for item in jobs if not item.ok]
+    for folder, names in written.items():
+        manifest = _load_option_manifest(folder)
+        manifest.update({name: True for name in names})
+        (folder / STRUCTURE_OPTION_MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+    if failed:
+        raise InputError("Could not convert to SDF:\n" + "\n".join("  " + line for line in failed))
+    for item in jobs:
+        for issue in item.issues:
+            if issue.level == "warning":
+                lines.append(f"{item.source.name} WARNING: {issue.text()}")
+    return tokens, lines
+
+
+def _load_option_manifest(folder: Path) -> dict:
+    try:
+        data = json.loads((folder / STRUCTURE_OPTION_MANIFEST).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def openbabel_converter(manager, env_key: str):

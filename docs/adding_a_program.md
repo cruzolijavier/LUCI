@@ -57,6 +57,11 @@ In the layer file (`registry/<layer>.py`) add a `ProgramSpec`:
     must contain Open Babel (`openbabel = "*"` in its manifest), which does the
     conversion.
 
+  A program that takes single 3D structure files in options (FAMEX's reactant and
+  product) declares them as `opt(..., "path", structure=True)`: LUCI reads and converts
+  each file like the files of a structures folder and passes the SDF (in
+  `<output>/input_sdf/<option>/`). Without another input, results go next to the first one.
+
   For anything else, `InputMode(...)`: `flag=""` makes it positional,
   `dialog="directory"` with `pattern="*.log"` selects a folder, `dialog="none"`
   means no input file.

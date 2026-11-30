@@ -344,7 +344,8 @@ class PackageForm(QWidget):
         if option.kind == "path":
             widget = LabeledPath(option.label, option.file_filter or "All files (*)",
                                  directory=option.directory, save=option.save)
-            widget.changed.connect(self.update_preview)
+            # A structure file (FAMEX's reactant) can decide the output folder, like an input.
+            widget.changed.connect(self._input_changed if option.structure else self.update_preview)
             return widget
         widget = QLineEdit()
         placeholder = option.placeholder
@@ -425,6 +426,16 @@ class PackageForm(QWidget):
         return luci_input_args(self.current_mode(), self.input_value(), self.code_name(),
                                self.skip_invalid())
 
+    def _structure_option_file(self) -> str:
+        """The first visible structure file given in an option (FAMEX's reactant), or ""."""
+        for option in self.package.options:
+            if option.kind == "path" and option.structure and option.key in self.widgets \
+                    and self._visible(option):
+                value = self._raw_value(option.key)
+                if value:
+                    return str(value)
+        return ""
+
     def _input_mode_changed(self):
         self.input_stack.setCurrentIndex(self.input_combo.currentIndex())
         self._input_changed("")
@@ -436,7 +447,11 @@ class PackageForm(QWidget):
         if self.destination is not None and self._auto_destination:
             mode = self.current_mode()
             value = self.input_value()
-            if mode is None or not value or mode.dialog in ("text", "none"):
+            structure_file = self._structure_option_file() if mode is not None and \
+                mode.dialog == "none" else ""
+            if structure_file:
+                target = directory_destination(structure_file)
+            elif mode is None or not value or mode.dialog in ("text", "none"):
                 target = ""
             elif mode.dialog == "directory":
                 folder = Path(value).expanduser()

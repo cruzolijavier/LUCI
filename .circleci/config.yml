@@ -118,6 +118,10 @@ workflows:
           name: programs-racerts
           group: racerts
       - programs:
+          name: programs-famex
+          group: famex
+          size: large
+      - programs:
           name: programs-molsimplify
           group: molsimplify
       - programs:

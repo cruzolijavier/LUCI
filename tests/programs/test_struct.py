@@ -1,4 +1,4 @@
-"""LUCI-STRUCT with real inputs: AQME CSEARCH, AQME CMIN, racerTS and MolSimplify."""
+"""LUCI-STRUCT with real inputs: AQME CSEARCH, AQME CMIN, racerTS, MolSimplify and FAMEX."""
 
 import math
 from pathlib import Path
@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from program_helpers import (  # noqa: F401 (luci and work are fixtures)
-    luci, luci_data, require_env, sdf_atom_count, sdf_property, sdf_records, work, xyz_frames,
+    luci, luci_data, read_csv, require_env, sdf_atom_count, sdf_property, sdf_records, work,
+    xyz_frames,
 )
 
 pytestmark = pytest.mark.programs
@@ -166,3 +167,46 @@ def test_molsimplify_builds_octahedral_iron_complex(work, luci):
     bonds = sorted(_distance(iron, c) for s, c in zip(symbols, coords) if s == "O")
     assert all(1.8 < d < 2.5 for d in bonds), bonds
     assert xyz[0].with_suffix(".sdf").is_file()
+
+
+# --------------------------------------------------------------------------- FAMEX MINIMA
+def test_famex_minima_xtb_from_csv_with_frequencies(work, luci):
+    """GFN2-xTB (tblite, no model download) from SMILES: energies, minima and charges."""
+    require_env("famex")
+    run = luci(work, "struct", "--backend", "famex_minima", "--molecules", "molecules.csv",
+               "--", "--backend", "tblite", "--freq").ok()
+    folder = work / "LUCI_STRUCT" / "FAMEX_MINIMA"
+    assert run.output_folder() == folder
+    assert "crashed" not in run.output and "No result for" not in run.output
+    rows = {row["name"]: row for row in read_csv(folder / "famex_results.csv")}
+    # GFN2-xTB total energies (Hartree); one RDKit conformer, so a little above the minimum.
+    expected = {"ethanol": -11.392, "pentane": -16.830, "acetate": -14.166}
+    for name, (atoms, charge) in MOLECULES.items():
+        row = rows[name]
+        assert row["status"] == "ok" and row["converged"] == "True", row
+        assert float(row["energy_Eh"]) == pytest.approx(expected[name], abs=0.02), name
+        assert row["n_imaginary"] == "0", f"{name} is not a minimum: {row}"
+        assert float(row["G_Eh"]) > float(row["energy_Eh"])  # ZPE dominates the correction
+        frames = xyz_frames(folder / f"{name}_famex_minima_local.xyz")
+        assert len(frames) == 1 and len(frames[0][1]) == atoms
+        record = sdf_records(folder / f"{name}_famex_minima_local.sdf")[0]
+        assert sdf_atom_count(record) == atoms
+        assert int(float(sdf_property(record, "Real charge"))) == charge, name
+        assert (folder / f"{name}_famex_minima_local.json").is_file()
+    assert "FAMEX MINIMA" in luci_data(work / "LUCI_STRUCT")
+
+
+def test_famex_minima_from_mixed_structure_files(work, luci):
+    require_env("famex")
+    luci(work, "struct", "--backend", "famex_minima", "--structures", "structures_mixed",
+         "--output-dir", ".", "--", "--backend", "tblite").ok()
+    folder = work / "LUCI_STRUCT" / "FAMEX_MINIMA"
+    rows = {row["name"]: row for row in read_csv(folder / "famex_results.csv")}
+    for name, atoms in STRUCTURES.items():
+        frames = xyz_frames(folder / f"{name}_famex_minima_local.xyz")
+        assert len(frames[0][1]) == atoms, name
+        assert rows[name]["status"] == "ok", rows[name]
+    # The charge LUCI stored in the SDF reaches FAMEX (NH4+ would not converge as neutral).
+    comment = xyz_frames(folder / "ammonium_famex_minima_local.xyz")[0][0]
+    assert "charge=1" in comment
+    assert float(rows["methane"]["energy_Eh"]) == pytest.approx(-4.175, abs=0.01)

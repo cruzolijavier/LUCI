@@ -1,0 +1,29 @@
+# FAMEX (Laplaza lab): minima, transition states and reaction paths with machine-learned
+# potentials, plus GFN2-xTB through tblite. One environment holds the backends that can
+# live together: UMA (fairchem), AIMNet2 (torch only), Orb, PET-MAD and tblite.
+# MACE and SO3LR are left out: MACE conflicts with UMA on e3nn, SO3LR is not on PyPI.
+# orb-models stays below 0.7 because 0.7 needs nvalchemi-toolkit-ops<0.4 and fairchem
+# needs >=0.4.1 (so OrbMol-v2 is not available; orb-v3-conservative-omol is).
+# The UMA weights are gated on Hugging Face: HF_TOKEN (Settings) must have access.
+# Open Babel converts the user's structures to SDF; RDKit is FAMEX's SMILES embedder.
+[workspace]
+name = "luci-famex"
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64"]
+
+[dependencies]
+python = "3.12.*"
+openbabel = "*"
+# FAMEX's xTB backend. tblite has no Windows wheel on PyPI, so it comes from conda.
+# Same fixed builds as the AQME environment: dftd4 4.2.0 build 1 and multicharge 0.5.0
+# build 2 segfault in every tblite GFN2-xTB calculation, and so does tblite 0.7.0 itself
+# (conda-forge build 0, Linux); 0.6 works. Found by tests/programs.
+tblite-python = "0.6.*"
+dftd4 = { version = "==4.2.0", build = "*_0" }
+multicharge = { version = "==0.5.0", build = "*_1" }
+# fairchem-core needs numpy<2.5; conda brings numpy in (tblite), so pin it here.
+numpy = ">=2.0,<2.5"
+
+[pypi-dependencies]
+famex = { version = ">=0.3.1", extras = ["uma", "pet", "rdkit", "smiles"] }
+orb-models = ">=0.6.2,<0.7"

@@ -41,6 +41,13 @@ ENVIRONMENTS: tuple[EnvSpec, ...] = (
         size_hint="~500 MB",
     ),
     EnvSpec(
+        key="famex", title="FAMEX",
+        size_hint="~6 GB on Linux (CUDA libraries), ~2 GB on Windows",
+        note="Backends: UMA, AIMNet2, Orb, PET-MAD and GFN2-xTB (tblite). MACE and SO3LR are "
+             "not included (MACE conflicts with UMA). UMA needs a Hugging Face token with "
+             "access to the UMA weights (Settings).",
+    ),
+    EnvSpec(
         key="goodvibes", title="GoodVibes",
         platforms=ALL_PLATFORMS, size_hint="~300 MB", tested=True,
     ),

@@ -25,6 +25,9 @@ GROUPS: dict[str, tuple[tuple[str, ...], tuple[str, ...], list[str]]] = {
              ["tests/programs/test_struct.py", "tests/programs/test_feat.py",
               "tests/programs/test_workflow.py", "-k", "csearch or cmin or qdescp or struct_then_feat"]),
     "racerts": (("racerts",), ("racerts",), ["tests/programs/test_struct.py", "-k", "racerts"]),
+    # tblite (no download) for the minima, AIMNet2 (downloads its weights) for the TS and paths.
+    "famex": (("famex",), ("famex_minima", "famex_ts"),
+              ["tests/programs/test_struct.py", "tests/programs/test_react.py", "-k", "famex"]),
     "molsimplify": (("molsimplify",), ("molsimplify",),
                     ["tests/programs/test_struct.py", "-k", "molsimplify"]),
     "goodvibes": (("goodvibes",), ("goodvibes",), ["tests/programs/test_thermo.py", "-k", "goodvibes"]),

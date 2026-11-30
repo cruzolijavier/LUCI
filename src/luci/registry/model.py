@@ -155,6 +155,11 @@ class OptionSpec:
     multi_value: bool = False
     # A choice whose value *is* the flag to emit (ROBERT: "curate" -> --curate).
     value_is_flag: bool = False
+    # A path option holding one 3D structure file (FAMEX: reactant, product). LUCI reads
+    # it like the files of a structures folder (Gaussian/ORCA geometry, charge and
+    # multiplicity included), converts it to SDF in the program's environment and passes
+    # that SDF instead.
+    structure: bool = False
 
 
 # ---------------------------------------------------------------------------

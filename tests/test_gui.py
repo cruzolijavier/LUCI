@@ -95,7 +95,9 @@ def test_input_mode_selects_variant(window):
 def test_filter_hides_programs(window):
     window.filter_bar.buttons["reaction"].setChecked(True)
     landing = window.workspaces["react"].landing
-    assert all(card.isVisibleTo(landing) for card in landing.cards)
+    # TS-tools reads reaction SMILES; FAMEX TS starts from 3D structures.
+    visible = {card.spec.key for card in landing.cards if card.isVisibleTo(landing)}
+    assert "ts_tools" in visible and "famex_ts" not in visible
     thermo = window.workspaces["thermo"].landing
     assert not any(card.isVisibleTo(thermo) for card in thermo.cards)
     assert window.nav_items[1].caption.text() == "0 of 3 match"

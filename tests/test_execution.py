@@ -277,3 +277,26 @@ def test_robert_report_libraries(luci_home, tmp_path):
     assert env["WEASYPRINT_DLL_DIRECTORIES"] == f"{manager.prefix('robert')}/Library/bin"
     manifest = manager.packaged_manifest("robert").read_text()
     assert all(f"\n{lib} = " in manifest for lib in ("pango", "glib", "fontconfig", "harfbuzz"))
+
+
+def test_famex_reactant_and_product_become_sdf(luci_home, tmp_path):
+    """Structure-file options: converted like a structures folder, results next to the reactant."""
+    from luci.inputs import InputError
+    manager = fake_install(luci_home, "famex")
+    data = tmp_path / "rxn"
+    data.mkdir()
+    (data / "r.xyz").write_text("2\ncharge=-1 mult=1\nC 0 0 0\nH 0 0 1.09\n")
+    (data / "p.sdf").write_text("p\n  LUCI\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n"
+                                "    0.0000    0.0000    0.1000 H   0  0  0  0  0  0  0  0  0  0  0  0\n"
+                                "M  END\n$$$$\n")
+    spec = program("famex_ts")
+    native = ["--method", "ts_cineb", "--reactant", "r.xyz", "--product", "p.sdf"]
+    prepared = prepare(spec, spec.variant(), native, "", manager, cwd=data, dry_run=True)
+    assert prepared.outdir == data.resolve() / "LUCI_REACT" / "FAMEX_TS"
+    kwargs = prepared.job["kwargs"]
+    assert kwargs["reactant"] == str(prepared.outdir / "input_sdf" / "reactant" / "r.sdf")
+    assert kwargs["product"] == str((data / "p.sdf").resolve())  # SDF: used as it is
+    assert "Reactant: r.xyz; Product: p.sdf" in prepared.inputs.lines[0]
+    with pytest.raises(InputError, match="Product: .* is not a file"):
+        prepare(spec, spec.variant(), ["--reactant", "r.xyz", "--product", "missing.xyz"], "",
+                manager, cwd=data, dry_run=True)

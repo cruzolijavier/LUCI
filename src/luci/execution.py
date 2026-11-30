@@ -22,8 +22,8 @@ from .envs.manager import EnvError, EnvManager, python_runner_path
 from .chem.structures import new_outputs, snapshot as structure_snapshot
 from .layout import DATA_FILE, RunRecord, earlier_step, program_dir, results_root
 from .inputs import (
-    InputError, LuciInputs, Materialized, materialize, missing_outputs, native_input_flags,
-    openbabel_converter,
+    STRUCTURE_WORK_DIR, InputError, LuciInputs, Materialized, materialize, missing_outputs,
+    native_input_flags, openbabel_converter, prepare_structure_options, structure_option_values,
 )
 from .proc import run_forwarding_signals
 from .registry import ENV_BY_KEY, ProgramSpec, Variant
@@ -226,6 +226,12 @@ def prepare(program: ProgramSpec, variant: Variant, native: list[str], output_di
         material = materialize(program, inputs, outdir, structures_dir=outdir,
                                dry_run=dry_run, converter=openbabel_converter(manager, env_key))
         native = material.tokens + native
+    if any(o.structure for o in program.options):
+        # Single structure files in options (FAMEX's reactant and product) -> SDF.
+        native, lines = prepare_structure_options(
+            program, native, outdir / STRUCTURE_WORK_DIR, style=launch.flag_style,
+            converter=openbabel_converter(manager, env_key), dry_run=dry_run)
+        material.lines += lines
     context = {
         "runners": str(python_runner_path("_luci_job").parent),
         "source": str(manager.source_dir(env_key)),
@@ -276,7 +282,10 @@ def _native_input_folder(program: ProgramSpec, variant: Variant, native: list[st
     Positional paths count too (DBSTEP, GoodVibes take their files that way).
     Results go next to it, like LUCI's standard inputs.
     """
-    for _, _, value in _input_values(program, native):
+    # A structure file given in an option (FAMEX's reactant) when there is no input.
+    structure_values = [(i, "", value) for i, _, _, value in
+                        structure_option_values(program, native, variant.launch.flag_style)]
+    for _, _, value in [*_input_values(program, native), *structure_values]:
         item = _split_list(value)[0]
         path = Path(item)
         if path.is_absolute():

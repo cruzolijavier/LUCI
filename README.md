@@ -8,9 +8,9 @@ internal steps a program takes:
 
 | Layer | You get | Programs |
 |---|---|---|
-| **LUCI-STRUCT** | 3D structures | AQME CSEARCH, racerTS, MolSimplify, AQME CMIN |
+| **LUCI-STRUCT** | 3D structures | AQME CSEARCH, racerTS, MolSimplify, AQME CMIN, FAMEX MINIMA |
 | **LUCI-THERMO** | Energies and thermochemistry | GoodVibes, ThermoMLIP, universal_thermoGNN |
-| **LUCI-REACT** | Transition states and reaction profiles | TS-tools (GFN2-xTB, g-xTB, MLIP) |
+| **LUCI-REACT** | Transition states and reaction profiles | TS-tools (GFN2-xTB, g-xTB, MLIP), FAMEX TS |
 | **LUCI-FEAT** | Descriptors | AQME QDESCP, DBSTEP, Morfeus, Auto-QChem |
 | **LUCI-PRED** | Models and predictions | ROBERT |
 | **LUCI-DESIGN** | Next experiments | EDBO+, ScopeBO, BoReact |
@@ -116,6 +116,9 @@ luci struct --backend aqme_csearch --molecules mols.csv -- --program rdkit --sam
 luci struct --backend aqme_csearch --molecule "CCO" --code-name ethanol --output-dir results
 luci feat   --backend dbstep --structures ligands/ -- --sterimol --vbur --atom1 1 --atom2 2
 luci struct --backend racerts --structures ts_guesses/ -- --task ts --reacting_atoms "2 3 4"
+luci struct --backend famex_minima --molecules mols.csv -- --backend aimnet2 --freq
+luci react  --backend famex_ts --structures ts_guesses/ -- --method ts_local --freq
+luci react  --backend famex_ts -- --method ts_cineb --reactant r.xyz --product p.xyz --name sn2
 luci feat   --backend morfeus --structures conformers/ -- --descriptors "[sterimol,sasa]" --atom_1 1 --atom_2 2
 luci thermo --backend goodvibes -- "outputs/*.log" -q --temp 353.15 --json thermo.json
 luci react  --backend ts_tools --variant xtb -- --input-file reactions.txt --solvent water
@@ -231,8 +234,8 @@ python tools/gen_programs_doc.py                                        # refres
 `tests/programs/inputs/` (molecule CSVs, SDF/MOL/XYZ/Gaussian structures, Gaussian
 outputs, a regression table) and checks the results: atoms and charges of the
 conformers, GFN2-xTB energies, Sterimol values against the literature and between
-DBSTEP and Morfeus, GoodVibes free energies, ROBERT's predictions, EDBO+ and ScopeBO
-rounds, and the `LUCI_<LAYER>/<Program>` layout with its `LUCI_data.dat`. A program
+DBSTEP and Morfeus, FAMEX minima, transition states and IRC, GoodVibes free energies,
+ROBERT's predictions, EDBO+ and ScopeBO rounds, and the `LUCI_<LAYER>/<Program>` layout with its `LUCI_data.dat`. A program
 whose environment is not installed is skipped (`luci env install <program>` first).
 `tests/test_program_coverage.py` fails if a program has no real-run test or no CI job.
 

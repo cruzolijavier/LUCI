@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from .common import (
-    AQME_COLUMNS, CHARGE_MULT, constraints, molecules_input, opt, smiles_input, structures_input, switch,
+    AQME_COLUMNS, CHARGE_MULT, constraints, famex_method_options, molecules_input, opt, smiles_input,
+    structures_input, switch,
 )
 from .model import Launch, ProgramSpec, Tags, Variant
 
@@ -213,4 +214,48 @@ RACERTS = ProgramSpec(
     notes="One ensemble per molecule, named after its code_name (name_racerts.xyz) in the output folder, with an SDF copy.",
 )
 
-PROGRAMS = (AQME_CSEARCH, RACERTS, MOLSIMPLIFY, AQME_CMIN)
+FAMEX_DOCS = "https://famex.readthedocs.io/en/latest/"
+FAMEX_CITATION = ("FAMEX: Fast Mechanistic Explorer, Laplaza lab (rlaplaza-lab/famex), "
+                  "https://github.com/rlaplaza-lab/famex")
+FAMEX_MINIMA = ProgramSpec(
+    key="famex_minima", name="FAMEX MINIMA", layer="struct",
+    description="Geometry optimization of molecules and structures with machine-learned "
+                "potentials (UMA, AIMNet2, Orb, PET-MAD) or GFN2-xTB, with optional frequencies "
+                "and thermochemistry.",
+    tags=Tags(inputs=("smiles", "structures"), cost=("cpu", "gpu")),
+    variants=(Variant("default", "FAMEX", env="famex",
+                      launch=Launch("runner", runner="famex_runner",
+                                    structure_outputs=("*_famex_minima_local.xyz",),
+                                    per_input_output="{name}_famex_*.xyz"),
+                      env_vars=(("HF_TOKEN", "{hf_token}"),)),),
+    docs_url=FAMEX_DOCS,
+    citation=FAMEX_CITATION,
+    input_help="Molecules: a CSV with smiles and code_name (charge and mult columns are used), or "
+               "one SMILES; FAMEX builds the 3D structure with RDKit. 3D structures: a folder; "
+               "every structure of every file is optimized (a CSEARCH ensemble gives one result "
+               "per conformer).",
+    input_modes=(
+        molecules_input("--molecules"),
+        smiles_input(),
+        structures_input("--structures", help="A folder of 3D structures to optimize, for example "
+                                              "a CSEARCH or racerTS output folder."),
+    ),
+    options=(
+        *famex_method_options(),
+        opt("embedder", "3D builder", "choice", group="Molecule", visible_if=("@input", "molecules,smiles"),
+            choices=(("RDKit ETKDGv3", "rdkit"), ("UFF distance geometry (pysmiles)", "pysmiles")),
+            default="rdkit",
+            tooltip="How FAMEX turns a SMILES into a 3D starting structure."),
+        opt("conformers", "Structures per file", "choice", group="Molecule",
+            visible_if=("@input", "structures"), default="all",
+            choices=(("All (one result per conformer)", "all"), ("Only the first", "first")),
+            tooltip="SDF files with several structures (conformer ensembles): optimize all of "
+                    "them, or only the first one of each file."),
+    ),
+    notes="One optimized structure per molecule or conformer, named after it (ethanol -> "
+          "ethanol_famex_minima_local.xyz, with an SDF copy), and famex_results.csv with the "
+          "energies (eV and Hartree), convergence, imaginary frequencies and free energies.",
+    legacy_keys=("famex", "famex-minima"),
+)
+
+PROGRAMS = (AQME_CSEARCH, RACERTS, MOLSIMPLIFY, AQME_CMIN, FAMEX_MINIMA)

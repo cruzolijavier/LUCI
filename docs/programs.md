@@ -12,6 +12,7 @@ Generate and optimize 3D structures: conformer ensembles, optimized geometries a
 | [racerTS](https://digital-chemistry-laboratory.github.io/racerts/cli/) | `racerts` | SMILES, 3D structures | CPU | Single run | Windows, Linux | racerts | untested |
 | [MolSimplify](https://molsimplify.readthedocs.io/en/latest/) | `molsimplify` | none | CPU | Single run | Windows, Linux | molsimplify | untested |
 | [AQME CMIN](https://aqme.readthedocs.io/en/latest/API/aqme.cmin.html) | `aqme_cmin` | 3D structures | CPU, GPU helps | Single run | Windows, Linux | aqme | tested on Linux |
+| [FAMEX MINIMA](https://famex.readthedocs.io/en/latest/) | `famex_minima` | SMILES, 3D structures | CPU, GPU helps | Single run | Windows, Linux | famex | untested |
 
 ## LUCI-THERMO: Energies
 
@@ -30,6 +31,7 @@ Transition states, reaction paths and energy profiles from reactions.
 | Program | Key | Inputs | Cost | Mode | Platforms | Environment | Status |
 |---|---|---|---|---|---|---|---|
 | [TS-tools](https://github.com/chimie-paristech-CTM/TS-tools) | `ts_tools` | Reactions | HPC cluster, Licensed software | Single run | Linux | GFN2-xTB: tstools; g-xTB: tstools_gxtb; MLIP (UMA, GPU): tstools_mlip | GFN2-xTB: untested; g-xTB: not public yet; MLIP (UMA, GPU): not public yet |
+| [FAMEX TS](https://famex.readthedocs.io/en/latest/) | `famex_ts` | 3D structures | CPU, GPU helps | Single run | Windows, Linux | famex | untested |
 
 ## LUCI-FEAT: Descriptors
 
@@ -70,6 +72,7 @@ Which experiments to run next: Bayesian optimization of conditions and substrate
 | `dbstep` | DBSTEP | windows, linux, macos | package index |  |
 | `racerts` | racerTS | windows, linux | package index | Installed from GitHub (the gs / ts / constrained command line is not on PyPI yet). |
 | `morfeus` | Morfeus | windows, linux | package index |  |
+| `famex` | FAMEX | windows, linux | package index | Backends: UMA, AIMNet2, Orb, PET-MAD and GFN2-xTB (tblite). MACE and SO3LR are not included (MACE conflicts with UMA). UMA needs a Hugging Face token with access to the UMA weights (Settings). |
 | `goodvibes` | GoodVibes | windows, linux, macos | package index |  |
 | `thermognn` | universal_thermoGNN | windows, linux | https://github.com/chimie-paristech-CTM/universal_thermoGNN (`edl`) |  |
 | `thermomlip` | ThermoMLIP | linux | https://github.com/chimie-paristech-CTM/ThermoMLIP (`main`) | Linux only: ThermoMLIP uses fcntl and Linux compilers. On Windows, run LUCI inside WSL. |
