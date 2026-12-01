@@ -75,7 +75,27 @@ In the layer file (`registry/<layer>.py`) add a `ProgramSpec`:
   `multi_value` for `nargs="+"`; `visible_if` to show options only for some
   inputs, variants or other option values; `required=True` to block the run
   while empty.
-- `notes`, `citation`, `docs_url`.
+- `notes`, `docs_url`.
+- `citation`: the program's own reference, as its "how to cite" section asks (keep the
+  texts in `registry/citations.py`). `uses`: what the program runs on the way, cited when
+  the run used it, e.g. `C.Uses(C.CREST, "program", ("crest",))`, `C.Uses(C.UMA,
+  "@variant", ("mlip",))`, `C.Uses(C.RDKIT)` (always). LUCI_data.dat lists them all for
+  every run, plus Open Babel when LUCI converted structures. A program without a citation
+  fails `tests/test_inputs_and_citations.py`.
+
+## 3b. Keep the program's own format working
+
+LUCI's standard inputs come on top of the program's own; they never replace it:
+
+- Its own flags still work after `--` (`luci struct --backend aqme_csearch -- --input
+  mols.csv`). A runner should accept the program's own files too: XYZ for FAMEX and
+  Morfeus, an `.inp` for molSimplify.
+- A molecule CSV in the program's own layout (`columns=`, e.g. ThermoMLIP's `id,smiles`) is
+  also accepted as `--molecules`: LUCI reads its columns as code_name and smiles.
+- A text list of reactions (`InputMode(..., table="reactions")`, TS-tools) also takes a CSV
+  with code_name and reaction columns; LUCI writes the text file.
+- Add a real run with the program's own format to `tests/programs/test_native_formats.py`
+  (inputs in `tests/programs/inputs/native/`).
 
 Then add it to that file's `PROGRAMS` tuple.
 
@@ -86,6 +106,7 @@ python -m pytest
 python -c "from luci.registry import validate; print(validate())"
 python tools/gen_programs_doc.py
 QT_QPA_PLATFORM=offscreen python tools/gui_screenshots.py screenshots 1366x768 760x520
+QT_QPA_PLATFORM=offscreen python tools/tutorial_frames.py   # if a screen of the tutorials changed
 luci env install <program>
 luci <layer> --backend <program> --dry-run -- <flags>
 ```

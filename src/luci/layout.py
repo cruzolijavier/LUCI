@@ -30,6 +30,7 @@ import time
 from . import __version__
 
 DATA_FILE = "LUCI_data.dat"
+WORKFLOW_DATA = "LUCI_workflows.dat"
 LAYER_PREFIX = "LUCI_"
 # Bookkeeping LUCI writes inside a program folder; never listed as results.
 HIDDEN_PARTS = {".luci", ".luci-tmp", "__pycache__"}
@@ -128,6 +129,9 @@ class RunRecord:
     input_lines: list[str] = field(default_factory=list)
     input_source: str = ""
     native: list[str] = field(default_factory=list)
+    input_kind: str = ""          # molecules, smiles, structures (LUCI's input), if any
+    converted: bool = False       # LUCI converted structures with Open Babel
+    workflow: str = ""            # "step 2 of 3 (A -> B -> C); luci workflow ..." when part of one
     started: float = field(default_factory=time.time)
     started_at: datetime = field(default_factory=datetime.now)
     before: dict[str, float] = field(default_factory=dict)
@@ -180,6 +184,8 @@ class RunRecord:
             f"Duration     : {_duration(elapsed)}",
             f"Output folder: {folder}",
         ]
+        if self.workflow:
+            lines += _field("Workflow", self.workflow + f" (see {WORKFLOW_DATA})")
         if self.input_source:
             lines.append(f"Input from   : {self.input_source} (an earlier LUCI step)")
         if self.input_lines:
@@ -204,8 +210,12 @@ class RunRecord:
                          + (" ..." if len(missing) > 20 else ""))
         for line in extra or []:
             lines.append("Note         : " + line)
-        if self.program.citation:
-            lines.append("Cite         : " + self.program.citation)
+        cites = run_citations(self.program, self.variant, self.native, self.input_kind, self.converted)
+        # The program's own reference first, then what it used in this run, one bullet each.
+        for number, cite in enumerate(cites):
+            wrapped = textwrap.wrap(cite, 78 - 17, break_on_hyphens=False, break_long_words=False)
+            lines.append(("Cite         : " if number == 0 else " " * 15) + "- " + wrapped[0])
+            lines += [" " * 17 + line for line in wrapped[1:]]
         if self.program.docs_url:
             lines.append("Docs         : " + self.program.docs_url)
         lines.append("")
@@ -215,9 +225,57 @@ class RunRecord:
         return data
 
 
+def _option_value(program, variant, native: list[str], key: str) -> str:
+    """The value an option had in a run ("" when not given), read from its native flags."""
+    from .commands import flag_for
+    option = program.option(key)
+    style = variant.launch.flag_style
+    flags = {flag_for(option.native_flag or option.key, style)} if option else set()
+    flags.add("--" + key)
+    for index, token in enumerate(native):
+        name, equals, value = token.partition("=")
+        if name not in flags:
+            continue
+        if equals:
+            return value
+        if option is not None and option.kind == "bool" and option.flag_only:
+            return "True"
+        if index + 1 < len(native) and not native[index + 1].startswith("--"):
+            return native[index + 1]
+        return "True"
+    return ""
+
+
+def run_citations(program, variant, native: list[str], input_kind: str = "",
+                  converted: bool = False) -> list[str]:
+    """What to cite for one run: the program, then the programs and methods it used."""
+    from .registry.citations import OPEN_BABEL
+    found: list[str] = [program.citation] if program.citation else []
+    native = list(native or [])
+    if not input_kind:
+        # The program's own input flag given by hand (``-- --molecules mols.csv``).
+        used = {token.split("=", 1)[0] for token in native if token.startswith("-")}
+        input_kind = next((m.key for m in program.input_modes if m.flag and m.flag in used), "")
+    for use in getattr(program, "uses", ()):
+        if not use.option:
+            applies = True
+        elif use.option == "@variant":
+            applies = variant.key in use.values
+        elif use.option == "@input":
+            applies = input_kind in use.values
+        else:
+            applies = _option_value(program, variant, native, use.option) in use.values
+        if applies and use.citation not in found:
+            found.append(use.citation)
+    if converted and OPEN_BABEL not in found:
+        found.append(OPEN_BABEL)
+    return found
+
+
 def _field(label: str, text: str) -> list[str]:
     """``Label        : text`` wrapped at 78 columns, continuation lines aligned."""
-    wrapped = textwrap.wrap(text, 78 - 15) or [""]
+    # Never cut inside a word: DOIs and page ranges (2777-2790) stay whole.
+    wrapped = textwrap.wrap(text, 78 - 15, break_on_hyphens=False, break_long_words=False) or [""]
     return [f"{label:<13}: {wrapped[0]}"] + [" " * 15 + line for line in wrapped[1:]]
 
 

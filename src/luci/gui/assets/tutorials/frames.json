@@ -1,0 +1,134 @@
+{
+ "assistant-ask": [
+  837,
+  172,
+  412,
+  396
+ ],
+ "assistant-buttons": [
+  1133,
+  98,
+  118,
+  46
+ ],
+ "assistant-chat": [
+  874,
+  137,
+  377,
+  41
+ ],
+ "assistant-control": [
+  1176,
+  651,
+  90,
+  113
+ ],
+ "assistant-keys": [
+  200,
+  333,
+  880,
+  216
+ ],
+ "assistant-robot": [
+  1150,
+  651,
+  116,
+  90
+ ],
+ "programs-card": [
+  312,
+  212,
+  936,
+  158
+ ],
+ "programs-console": [
+  306,
+  471,
+  856,
+  297
+ ],
+ "programs-filter": [
+  290,
+  28,
+  990,
+  97
+ ],
+ "programs-home": [
+  30,
+  173,
+  1220,
+  464
+ ],
+ "programs-input": [
+  310,
+  148,
+  940,
+  232
+ ],
+ "programs-options": [
+  310,
+  323,
+  940,
+  296
+ ],
+ "programs-run": [
+  1127,
+  30,
+  139,
+  52
+ ],
+ "programs-search": [
+  28,
+  113,
+  1004,
+  129
+ ],
+ "workflows-command": [
+  334,
+  473,
+  892,
+  122
+ ],
+ "workflows-diagram": [
+  334,
+  390,
+  892,
+  240
+ ],
+ "workflows-first": [
+  334,
+  82,
+  892,
+  586
+ ],
+ "workflows-goals": [
+  500,
+  160,
+  730,
+  147
+ ],
+ "workflows-last": [
+  375,
+  81,
+  810,
+  344
+ ],
+ "workflows-results": [
+  306,
+  541,
+  958,
+  227
+ ],
+ "workflows-routes": [
+  334,
+  452,
+  892,
+  204
+ ],
+ "workflows-start": [
+  874,
+  113,
+  158,
+  54
+ ]
+}

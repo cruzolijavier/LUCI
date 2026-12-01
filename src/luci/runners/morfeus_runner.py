@@ -13,6 +13,7 @@ import csv
 import glob
 import math
 import os
+import re
 import tempfile
 
 from _luci_job import as_list, fail, load_job, say
@@ -61,15 +62,57 @@ def parse_record(block):
     return title, elements, coordinates, properties
 
 
+def xyz_frames(path):
+    """(title, elements, coordinates, properties) of every frame of an XYZ file (Morfeus' own
+    format); 'charge=1 mult=2' in the comment line gives the charge and multiplicity."""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        lines = handle.read().splitlines()
+    frames, index = [], 0
+    while index < len(lines):
+        if not lines[index].strip():
+            index += 1
+            continue
+        count = int(lines[index].split()[0])
+        comment = lines[index + 1] if index + 1 < len(lines) else ""
+        elements, coordinates = [], []
+        for line in lines[index + 2:index + 2 + count]:
+            parts = line.split()
+            elements.append(parts[0])
+            coordinates.append([float(v) for v in parts[1:4]])
+        if len(elements) != count:
+            raise ValueError("frame {} is cut short".format(len(frames) + 1))
+        properties = {}
+        charge = re.search(r"\b(?:charge|chrg)\s*[=:]\s*([+-]?\d+)", comment, re.I)
+        mult = re.search(r"\b(?:mult|multiplicity)\s*[=:]\s*(\d+)", comment, re.I)
+        if charge:
+            properties["Real charge"] = charge.group(1)
+        if mult:
+            properties["Mult"] = mult.group(1)
+        frames.append((comment.strip(), elements, coordinates, properties))
+        index += 2 + count
+    return frames
+
+
 def structures(pattern):
+    """Every structure of a glob, a folder (SDF, or XYZ) or one file (SDF or XYZ)."""
     if any(c in pattern for c in "*?["):
         paths = sorted(glob.glob(pattern))
     elif os.path.isdir(pattern):
-        paths = sorted(glob.glob(os.path.join(pattern, "*.sdf")))
+        paths = sorted(glob.glob(os.path.join(pattern, "*.sdf"))) or \
+            sorted(glob.glob(os.path.join(pattern, "*.xyz")))
     else:
         paths = [pattern]
     for path in paths:
         name = os.path.splitext(os.path.basename(path))[0]
+        if path.lower().endswith(".xyz"):
+            try:
+                frames = xyz_frames(path)
+            except (ValueError, IndexError, OSError) as exc:
+                say("{}: cannot be read ({})".format(name, exc))
+                continue
+            for number, frame in enumerate(frames, 1):
+                yield (name, number, len(frames)) + frame
+            continue
         records = sdf_records(path)
         for number, block in enumerate(records, 1):
             try:

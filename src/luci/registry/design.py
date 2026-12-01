@@ -6,6 +6,7 @@ measures it, writes the results into the same table and runs again.
 
 from __future__ import annotations
 
+from . import citations as C
 from .common import CSV_FILTER, TABLE_FILTER, opt
 from .model import INPUT_GROUP, InputMode, Launch, ProgramSpec, Tags, Variant
 
@@ -17,7 +18,7 @@ EDBOPLUS = ProgramSpec(
     variants=(Variant("default", "EDBO+", env="edboplus",
                       launch=Launch("runner", runner="edboplus_runner")),),
     docs_url="https://github.com/doyle-lab-ucla/edboplus",
-    citation="Garrido Torres, J. A. et al. J. Am. Chem. Soc. 2022, DOI 10.1021/jacs.2c08592.",
+    citation=C.EDBOPLUS,
     input_help="Create scope: no input file, describe the components below. Suggest: the scope "
                "CSV, with measured results typed into the objective columns (PENDING elsewhere).",
     input_modes=(
@@ -76,8 +77,7 @@ SCOPEBO = ProgramSpec(
     variants=(Variant("default", "ScopeBO", env="scopebo",
                       launch=Launch("runner", runner="scopebo_runner")),),
     docs_url="https://github.com/doyle-lab-ucla/ScopeBO",
-    citation="Roediger, S.; Sigman, M. S.; Doyle, A. G. J. Am. Chem. Soc. 2026, 148, 39911, "
-             "DOI 10.1021/jacs.6c10981.",
+    citation=C.SCOPEBO,
     input_help="1) Featurize: a molecule CSV (smiles, code_name) for one starting material. 2) Build space: no input, "
                "list the descriptor CSVs. 3) Suggest: the reaction-space CSV with results typed in.",
     input_modes=(

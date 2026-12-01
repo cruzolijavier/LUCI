@@ -152,23 +152,59 @@ def write_xyz(path, symbols, coords, charge, mult):
 
 
 def sdf_files(pattern):
+    """The structure files of a glob, a folder (SDF, or XYZ: FAMEX's own format) or one file."""
     if any(c in pattern for c in "*?["):
         return sorted(glob.glob(pattern))
     if os.path.isdir(pattern):
-        return sorted(glob.glob(os.path.join(pattern, "*.sdf")))
+        found = sorted(glob.glob(os.path.join(pattern, "*.sdf")))
+        return found or sorted(glob.glob(os.path.join(pattern, "*.xyz")))
     return [pattern]
 
 
+def xyz_records(path):
+    """(title, symbols, coords, charge, mult) of every frame of a (multi-)XYZ file."""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        lines = handle.read().splitlines()
+    records, index = [], 0
+    while index < len(lines):
+        if not lines[index].strip():
+            index += 1
+            continue
+        count = int(lines[index].split()[0])
+        comment = lines[index + 1] if index + 1 < len(lines) else ""
+        symbols, coords = [], []
+        for line in lines[index + 2:index + 2 + count]:
+            parts = line.split()
+            symbols.append(parts[0])
+            coords.append(tuple(float(v) for v in parts[1:4]))
+        if len(symbols) != count:
+            raise ValueError("frame {} is cut short".format(len(records) + 1))
+        charge = re.search(r"\b(?:charge|chrg)\s*[=:]\s*([+-]?\d+)", comment, re.I)
+        mult = re.search(r"\b(?:mult|multiplicity|spin)\s*[=:]\s*(\d+)", comment, re.I)
+        records.append(("", symbols, coords, charge.group(1) if charge else "",
+                        mult.group(1) if mult else ""))
+        index += 2 + count
+    return records
+
+
 def structure_entries(pattern, scratch, kwargs, first_only=False):
-    """(name, xyz file) for every structure; SDF files with several records give one each."""
+    """(name, structure file) for every structure. SDF and XYZ files with several
+    structures give one entry each; other formats FAMEX reads itself (ASE) are passed on."""
     entries = []
     os.makedirs(scratch, exist_ok=True)
     for path in sdf_files(pattern):
         stem = safe_name(os.path.splitext(os.path.basename(path))[0])
+        suffix = os.path.splitext(path)[1].lower()
+        if suffix not in (".sdf", ".xyz"):
+            if not os.path.isfile(path):
+                say("{}: not found; skipped".format(path))
+                continue
+            entries.append((stem, os.path.abspath(path)))  # FAMEX (ASE) reads it directly
+            continue
         try:
-            records = sdf_records(path)
-        except (ValueError, IndexError) as exc:
-            say("{}: cannot read the SDF ({}); skipped".format(os.path.basename(path), exc))
+            records = sdf_records(path) if suffix == ".sdf" else xyz_records(path)
+        except (ValueError, IndexError, OSError) as exc:
+            say("{}: cannot be read ({}); skipped".format(os.path.basename(path), exc))
             continue
         if not records:
             say("{}: no structure in the file; skipped".format(os.path.basename(path)))

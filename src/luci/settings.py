@@ -60,8 +60,14 @@ class Settings:
     restricted_network: bool = False
     # Default folder for results when the input gives no folder of its own.
     results_dir: str = ""
-    # OpenAI key for the LUCI assistant (also read from OPENAI_API_KEY or openai_key.txt).
+    # API keys for the LUCI assistant, each user's own (also read from OPENAI_API_KEY,
+    # ANTHROPIC_API_KEY, GEMINI_API_KEY, GROQ_API_KEY or openai_key.txt...).
     openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    gemini_api_key: str = ""
+    groq_api_key: str = ""
+    # The model picked in the chat, "provider:model" (empty = Luna, or the first company with a key).
+    assistant_model: str = ""
 
     @classmethod
     def path(cls) -> Path:

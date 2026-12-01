@@ -10,7 +10,7 @@ from .tools import Tool, boolean, enum, integer, s
 import itertools
 import re
 
-SECRET = re.compile(r"\b(sk-[A-Za-z0-9_\-]{8,}|hf_[A-Za-z0-9]{8,})")
+SECRET = re.compile(r"\b(sk-[A-Za-z0-9_\-]{8,}|hf_[A-Za-z0-9]{8,}|gsk_[A-Za-z0-9]{8,}|AIza[A-Za-z0-9_\-]{20,})")
 MAX_SCAN = 200 * 1024 * 1024  # find_in_file reads at most this much of a file
 
 TEXT_SUFFIXES = {".csv", ".txt", ".log", ".out", ".dat", ".xyz", ".sdf", ".mol", ".mol2", ".pdb", ".gjf", ".com",
@@ -26,12 +26,12 @@ def program_details(program: str) -> str:
 
 def _private(file: Path) -> bool:
     """Files that hold keys or tokens: never shown to the model."""
-    from .config import BUNDLED_KEY_FILE, KEY_FILE, key_files
-    if file.name.lower() in (KEY_FILE, BUNDLED_KEY_FILE, "settings.json", ".env") or file.suffix.lower() in (".pem", ".key"):
+    from .config import key_file_names, key_files
+    if file.name.lower() in (key_file_names() | {"settings.json", ".env"}) or file.suffix.lower() in (".pem", ".key"):
         return True
     try:
         resolved = file.resolve()
-        return any(resolved == k.resolve() for k in key_files())
+        return any(resolved == k.resolve() for k in key_files("all"))
     except OSError:
         return True
 

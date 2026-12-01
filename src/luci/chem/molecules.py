@@ -162,14 +162,30 @@ def _missing_column_issue(table: Table, wanted: str, aliases: Iterable[str]) -> 
 
 
 # ------------------------------------------------------------------- reading
-def read_molecules(path: str | Path) -> MoleculeSet:
-    """Read and check a molecule CSV (smiles + code_name)."""
+def read_molecules(path: str | Path, native: tuple[tuple[str, str], ...] = (),
+                   program: str = "") -> MoleculeSet:
+    """Read and check a molecule CSV (smiles + code_name).
+
+    ``native`` is the program's own layout ((LUCI field, program header) pairs, e.g.
+    (("code_name", "id"), ("smiles", "smiles")) for ThermoMLIP): a CSV already written
+    for that program is accepted too, its columns read as smiles and code_name.
+    """
     table = read_table(path, what="molecule CSV")
     molset = MoleculeSet(source=table.path, issues=list(table.issues), table=table)
     if not table.ok:
         return molset
     smiles_index = table.column(SMILES_COLUMN)
     name_index = table.column(NAME_COLUMN)
+    owner = program or "the program"
+    for luci_field, header in native:
+        if luci_field == SMILES_COLUMN and smiles_index is None and table.column(header) is not None:
+            smiles_index = table.column(header)
+            molset.issues.append(Issue("info", "native", f"The column '{table.header[smiles_index]}' "
+                                       f"({owner}'s own name) is read as smiles."))
+        if luci_field == NAME_COLUMN and name_index is None and table.column(header) is not None:
+            name_index = table.column(header)
+            molset.issues.append(Issue("info", "native", f"The column '{table.header[name_index]}' "
+                                       f"({owner}'s own name) is read as code_name."))
     if smiles_index is None:
         molset.issues.append(_missing_column_issue(table, SMILES_COLUMN, SMILES_ALIASES))
     if name_index is None:

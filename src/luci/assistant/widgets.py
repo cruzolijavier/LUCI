@@ -8,9 +8,10 @@ import re
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QIcon, QPainter, QPainterPath, QPen, QPixmap, QTextCursor
+from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QTextBrowser, QTextEdit, QVBoxLayout,
-    QWidget,
+    QComboBox, QFrame, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPushButton, QTextBrowser, QTextEdit,
+    QVBoxLayout, QWidget,
 )
 
 from .audio import AudioRecorder
@@ -151,7 +152,7 @@ class RobotButton(QWidget):
 
     The eyes take the theme's text colour (cream on the dark theme, ink on the light
     one), like the letters of the logo. Busy = amber ring and antenna, steady (no
-    flashing). Grey while there is no OpenAI key.
+    flashing). Grey while there is no API key of any company.
     """
 
     clicked = Signal()
@@ -167,10 +168,11 @@ class RobotButton(QWidget):
         self.available = True
 
     def set_available(self, value: bool):
-        """Grey (off) until there is an OpenAI key: Tools > Settings > OpenAI API key."""
+        """Grey (off) until there is an API key (OpenAI, Claude, Gemini or Groq) in Tools > Settings."""
         self.available = bool(value)
         self.setToolTip("LUCI Assistant" if self.available else
-                        "LUCI Assistant is off. Add your OpenAI API key in Tools > Settings to turn it on.")
+                        "LUCI Assistant is off. Add an API key (OpenAI, Claude, Gemini or Groq) in "
+                        "Tools > Settings to turn it on.")
         self.update()
 
     def set_busy(self, value: bool):
@@ -393,7 +395,102 @@ QPushButton#assistantMic {{ background-color: transparent; border: 1px solid {LI
                             border-top-right-radius: 2px; border-bottom-left-radius: 2px; }}
 QPushButton#assistantMic:hover {{ border-color: {ORANGE}; }}
 QPushButton#assistantMic[recording="true"] {{ background-color: {_theme.RED}; border-color: {_theme.RED}; }}
+QComboBox#assistantModel {{ background-color: {_theme.BLACK}; color: {TEXT}; border: 1px solid {LINE_2};
+                            border-top-left-radius: 10px; border-bottom-right-radius: 10px;
+                            border-top-right-radius: 2px; border-bottom-left-radius: 2px;
+                            padding: 3px 10px; font-size: 12px; min-height: 0px; }}
+QComboBox#assistantModel:hover {{ border-color: {ORANGE}; }}
+QLabel#assistantModelLabel {{ color: {MUTED}; font-size: 11px; background: transparent; border: none; }}
 """
+
+
+OTHER_MODEL = "__other__"
+
+
+class ModelBox(QComboBox):
+    """The model the chat talks to, grouped by company. Companies without a key are greyed
+    out (their key goes in Tools > Settings). Rebuilt each time it opens, so a key saved
+    a moment ago shows at once."""
+
+    def __init__(self, session, parent=None):
+        super().__init__(parent)
+        self.session = session
+        self.setObjectName("assistantModel")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setModel(QStandardItemModel(self))
+        self.activated.connect(self._picked)
+        session.model_changed.connect(lambda _choice: self.rebuild())
+        self.rebuild()
+
+    def showPopup(self):
+        self.rebuild()
+        super().showPopup()
+
+    def rebuild(self):
+        from .config import has_key
+        from .providers import PROVIDERS, join, split
+        current = self.session.model()
+        provider_now, model_now = split(current)
+        model = self.model()
+        self.blockSignals(True)
+        model.clear()
+        selected = 0
+        for provider in PROVIDERS:
+            keyed = has_key(provider.key)
+            header = QStandardItem(provider.name if keyed else
+                                   f"{provider.name}: add your API key in Tools > Settings")
+            header.setFlags(Qt.NoItemFlags)
+            header.setForeground(QBrush(QColor(ORANGE if keyed else MUTED)))
+            font = header.font()
+            font.setBold(True)
+            header.setFont(font)
+            model.appendRow(header)
+            if not keyed:
+                header.setToolTip(f"Create a {provider.name} API key at {provider.key_url} and paste it in "
+                                  "Tools > Settings: its models appear here.")
+                continue  # a company without a key shows no models
+            models = list(provider.models)
+            if provider is provider_now and all(m.id != model_now for m in models):
+                models.append(provider.model(model_now))      # a model typed with "Other model..."
+            for item_model in models:
+                text = f"   {item_model.label}" + (f"  ·  {item_model.note}" if item_model.note else "")
+                item = QStandardItem(text)
+                item.setData(join(provider, item_model.id), Qt.UserRole)
+                item.setToolTip(f"{provider.name} model {item_model.id}")
+                model.appendRow(item)
+                if provider is provider_now and item_model.id == model_now:
+                    selected = model.rowCount() - 1
+        other = QStandardItem("Other model ID...")
+        other.setData(OTHER_MODEL, Qt.UserRole)
+        model.appendRow(other)
+        self.setCurrentIndex(selected)
+        label = self.itemText(selected).strip().split("  ·  ")[0]
+        self.setToolTip(f"Model: {label} ({provider_now.name}). Click to choose another one.")
+        self.blockSignals(False)
+
+    def _picked(self, index):
+        choice = self.itemData(index, Qt.UserRole)
+        if choice == OTHER_MODEL:
+            choice = self._ask_other()
+        if choice:
+            self.session.set_model(choice)
+        self.rebuild()
+
+    def _ask_other(self) -> str:
+        from .config import has_key
+        from .providers import PROVIDERS, join
+        names = [p.name for p in PROVIDERS if has_key(p.key)]
+        if not names:
+            QMessageBox.information(self, "LUCI Assistant", "Add an API key in Tools > Settings first.")
+            return ""
+        name, ok = QInputDialog.getItem(self, "Other model", "Company:", names, 0, False)
+        if not ok:
+            return ""
+        provider = next(p for p in PROVIDERS if p.name == name)
+        model_id, ok = QInputDialog.getText(self, "Other model",
+                                            f"{provider.name} model ID (as written in its documentation):")
+        model_id = model_id.strip()
+        return join(provider, model_id) if ok and model_id else ""
 
 
 class ChatPanel(QFrame):
@@ -439,6 +536,14 @@ class ChatPanel(QFrame):
             button.setCursor(Qt.PointingHandCursor)
             head.addWidget(button)
         layout.addLayout(head)
+        picker = QHBoxLayout()
+        picker.setSpacing(8)
+        model_label = QLabel("Model")
+        model_label.setObjectName("assistantModelLabel")
+        self.model_box = ModelBox(session)
+        picker.addWidget(model_label)
+        picker.addWidget(self.model_box, 1)
+        layout.addLayout(picker)
 
         self.view = QTextBrowser()
         self.view.setObjectName("assistantChat")
@@ -518,6 +623,7 @@ class ChatPanel(QFrame):
         self.setStyleSheet(style())
         self.new_button.setIcon(icon("reload", MUTED))
         self.close_button.setIcon(icon("close", MUTED))
+        self.model_box.rebuild()
         self._on_web(self.session.web)
         self.paint()
 
@@ -719,8 +825,10 @@ class AssistantView(QObject):
         if not self.available:
             box = QMessageBox(self.window)
             box.setWindowTitle("LUCI Assistant")
-            box.setText("The assistant is off: it needs an OpenAI API key.")
-            box.setInformativeText("Paste it in Tools > Settings > OpenAI API key. The robot turns on by itself.")
+            box.setText("The assistant is off: it needs an API key.")
+            box.setInformativeText("Paste your own OpenAI, Claude, Gemini or Groq (free) API key in Tools > "
+                                   "Settings; one is enough. The robot turns on by itself, and the model "
+                                   "is chosen in the chat.")
             settings = box.addButton("Open Settings", QMessageBox.AcceptRole)
             box.addButton("Close", QMessageBox.RejectRole)
             box.exec()
@@ -730,13 +838,15 @@ class AssistantView(QObject):
         self.session.set_panel_visible(not self.panel.isVisible())
 
     def refresh_availability(self):
-        """Robot grey and switch hidden while there is no OpenAI key; normal again once there is one."""
-        from .config import read_key
+        """Robot grey and switch hidden while there is no API key; normal again once there is one."""
+        from .config import has_key
+        from .providers import PROVIDERS
         try:
-            key, _error = read_key()
+            key = any(has_key(provider.key) for provider in PROVIDERS)
         except Exception:
-            key = None
+            key = False
         self.available = bool(key)
+        self.panel.model_box.rebuild()
         self.robot.set_available(self.available)
         self.switch.setVisible(self.available)
         if not self.available and self.panel.isVisible():
@@ -748,6 +858,7 @@ class AssistantView(QObject):
             self.place()
             self.panel.raise_()
             self.panel.subtitle()
+            self.panel.model_box.rebuild()
             self.panel.paint()
             self.panel.input.setFocus()
         else:

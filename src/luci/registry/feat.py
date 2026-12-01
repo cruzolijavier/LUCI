@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from . import citations as C
 from .common import (
     AQME_COLUMNS, CHARGE_MULT, QM_FILTER, constraints, molecules_input, opt, regroup, smiles_input,
     structures_input, switch,
@@ -17,6 +18,13 @@ AQME_QDESCP = ProgramSpec(
                                     output_flag="--destination", run_from_input=True,
                                     output_subdir="QDESCP")),),
     docs_url="https://aqme.readthedocs.io/en/latest/API/aqme.qdescp.html",
+    citation=C.AQME,
+    uses=(
+        C.Uses(C.XTB),
+        C.Uses(C.GFN2),
+        C.Uses(C.MORFEUS),
+        C.Uses(C.RDKIT, "@input", ("molecules", "smiles")),
+    ),
     input_help="Molecules (a CSV with smiles and code_name, or one SMILES): AQME builds the "
                "conformers first. 3D structures: a folder, for example a CSEARCH or CMIN output.",
     input_modes=(
@@ -47,7 +55,7 @@ DBSTEP = ProgramSpec(
     tags=Tags(inputs=("structures",)),
     variants=(Variant("default", "DBSTEP", env="dbstep", launch=Launch("cli", ("dbstep",))),),
     docs_url="https://github.com/patonlab/DBSTEP",
-    citation="Luchini, G.; Paton, R. S. DBSTEP: DFT-based steric parameters (patonlab/DBSTEP).",
+    citation=C.DBSTEP,
     input_help="3D structures: a folder of files (SDF, XYZ, MOL, PDB, Gaussian/ORCA files), "
                "handed over as SDF. Proteins and density cubes are read directly. Atom indices are "
                "1-based, in file order.",
@@ -154,7 +162,8 @@ AUTOQCHEM = ProgramSpec(
                       launch=Launch("runner", runner="autoqchem_runner"),
                       requires=("Gaussian on an SGE cluster with SSH key access, for submission",)),),
     docs_url="https://github.com/doyle-lab-ucla/auto-qchem",
-    citation="Zuranski, A. M. et al. React. Chem. Eng. 2022, DOI 10.1039/D2RE00030J.",
+    citation=C.AUTOQCHEM,
+    uses=(C.Uses(C.RDKIT, "@input", ("molecules", "smiles")),),
     input_help="Parse: a folder of Gaussian .log files. Submit: one SMILES or a molecule CSV "
                "(smiles, code_name). Export: no input, just the dataset tags.",
     input_modes=(
@@ -242,8 +251,7 @@ MORFEUS = ProgramSpec(
     variants=(Variant("default", "Morfeus", env="morfeus",
                       launch=Launch("runner", runner="morfeus_runner")),),
     docs_url="https://digital-chemistry-laboratory.github.io/morfeus/",
-    citation="Jorner, K. et al. morfeus: molecular features for machine learning "
-             "(digital-chemistry-laboratory/morfeus).",
+    citation=C.MORFEUS,
     input_help="3D structures: a folder of files, handed over as SDF. Every structure of every file "
                "(e.g. all conformers of a CSEARCH output) gets a row in the table. Atom indices are "
                "1-based (the first atom is 1), in file order.",

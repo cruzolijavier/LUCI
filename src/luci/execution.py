@@ -23,7 +23,8 @@ from .chem.structures import new_outputs, snapshot as structure_snapshot
 from .layout import DATA_FILE, RunRecord, earlier_step, program_dir, results_root
 from .inputs import (
     STRUCTURE_WORK_DIR, InputError, LuciInputs, Materialized, materialize, missing_outputs,
-    native_input_flags, openbabel_converter, prepare_structure_options, structure_option_values,
+    native_input_flags, openbabel_converter, prepare_reaction_tables, prepare_structure_options,
+    structure_option_values,
 )
 from .proc import run_forwarding_signals
 from .registry import ENV_BY_KEY, ProgramSpec, Variant
@@ -226,6 +227,10 @@ def prepare(program: ProgramSpec, variant: Variant, native: list[str], output_di
         material = materialize(program, inputs, outdir, structures_dir=outdir,
                                dry_run=dry_run, converter=openbabel_converter(manager, env_key))
         native = material.tokens + native
+    if any(m.table == "reactions" for m in program.input_modes):
+        # A reaction CSV (code_name, reaction) -> the program's text list of reactions.
+        native, lines = prepare_reaction_tables(program, native, outdir, dry_run=dry_run)
+        material.lines += lines
     if any(o.structure for o in program.options):
         # Single structure files in options (FAMEX's reactant and product) -> SDF.
         native, lines = prepare_structure_options(
@@ -387,7 +392,7 @@ def _copy_inputs(program: ProgramSpec, variant: Variant, native: list[str], outd
 def run_program(program: ProgramSpec, variant: Variant, native: list[str], *,
                 output_dir: str = "", dry_run: bool = False,
                 manager: EnvManager | None = None, inputs: LuciInputs | None = None,
-                luci_argv: list[str] | None = None) -> int:
+                luci_argv: list[str] | None = None, workflow: str = "") -> int:
     """Run the program, streaming its output; return its exit code.
 
     Results go to ``<results>/LUCI_<LAYER>/<Program>/`` and every run is
@@ -418,7 +423,10 @@ def run_program(program: ProgramSpec, variant: Variant, native: list[str], *,
                        luci_command=quote_command(["luci", *luci_argv]) if luci_argv else "",
                        input_lines=material.lines[:1] + _input_summary(material),
                        input_source=earlier_step(source),
-                       native=user_native)
+                       native=user_native,
+                       input_kind=inputs.kind() if inputs is not None else "",
+                       converted=any("to SDF with Open Babel" in line for line in material.lines),
+                       workflow=workflow)
     record.begin()
     before = _snapshot(run_dir) if run_dir != outdir else {}
     launch = variant.launch

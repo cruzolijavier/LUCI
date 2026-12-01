@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from . import citations as C
 from .common import CSV_FILTER, QM_FILTER, molecules_input, opt, smiles_input, switch
 from .model import FLAG_ONLY, INPUT_GROUP, InputMode, Launch, ProgramSpec, Tags, Variant
 
@@ -13,7 +14,7 @@ GOODVIBES = ProgramSpec(
     variants=(Variant("default", "GoodVibes", env="goodvibes",
                       launch=Launch("cli", ("python", "-m", "goodvibes"))),),
     docs_url="https://goodvibespy.readthedocs.io/en/latest/",
-    citation="Luchini, G.; Alegre-Requena, J. V.; Funes-Ardoiz, I.; Paton, R. S. F1000Research 2020, 9, 291.",
+    citation=C.GOODVIBES,
     input_help="GoodVibes reads Gaussian, ORCA, NWChem, Q-Chem and xTB outputs that contain "
                "frequencies. Pick one file or a folder of them.",
     input_modes=(
@@ -117,6 +118,8 @@ THERMOMLIP = ProgramSpec(
                 requires=("Hugging Face access to the UMA model weights",)),
     ),
     docs_url="https://github.com/chimie-paristech-CTM/ThermoMLIP",
+    citation=C.THERMOMLIP,
+    uses=(C.Uses(C.UMA), C.Uses(C.AUTODE)),
     input_help="A molecule CSV runs the batch script; one SMILES runs the single-molecule script.",
     input_modes=(
         molecules_input("--csv", columns=(("code_name", "id"), ("smiles", "smiles")),
@@ -181,6 +184,8 @@ THERMOGNN = ProgramSpec(
                                                   ("--results_dir", "{output}"),
                                                   ("--output", "{output}/thermognn_predictions.csv")))),),
     docs_url="https://github.com/chimie-paristech-CTM/universal_thermoGNN",
+    citation=C.THERMOGNN,
+    uses=(C.Uses(C.CHEMPROP),),
     input_modes=(
         molecules_input("--input", help="CSV with the columns smiles and code_name, one molecule "
                                         "per row. An optional formation_gibbs column turns on the "

@@ -10,7 +10,7 @@ The session:
   the GUI thread (waiting for checks to finish);
 * transcribes dictated audio.
 
-Calls to OpenAI never block the window (QThread).
+Calls to the model never block the window (QThread).
 """
 
 from __future__ import annotations
@@ -26,6 +26,10 @@ from . import client
 from . import config as cfg
 from . import knowledge as kb
 from .data_tools import data_tools
+from .providers import label, split
+from ..registry import PROGRAM_BY_KEY
+
+PROGRAM_NAMES = {key: spec.name for key, spec in PROGRAM_BY_KEY.items()}
 from .rag import Knowledge
 from .screen import LuciScreen, screen_tools
 from .tools import Wait, serialize
@@ -51,7 +55,7 @@ FILES (write_file, CONTROL ON)
 
 CHAINING PROGRAMS (workflows)
 11. Many questions need several programs in a row, each one's output being the next one's input. When the goal needs more than one program: (a) write a short numbered plan: program, input, key options, the output it gives and which step uses it; (b) prepare what is missing (e.g. write the molecule CSV); (c) do one step at a time: open_program, set_input (the previous step's output folder or file, checked with list_folder), set_options, set_output_folder (the same <project> folder for every step: LUCI puts each one in <project>/LUCI_<LAYER>/<Program> and explains it in LUCI_<LAYER>/LUCI_data.dat), and run_program ONLY if the user asked you to run; then wait_for_run, check the exit code, the console ("No result for..." lists) and list_folder of the outputs before the next step. If a step fails, stop the chain, explain, and propose a fix. Never assume output names: look at the folder.
-12. Typical chains (use the programs' real outputs):
+12. A whole chain can also run as ONE workflow (Workflows page, or luci workflow --step A ... --step B ...): suggest it when the user wants several programs in a row; the program forms of each step are on that page. Typical chains (use the programs' real outputs):
    - SMILES -> 3D -> descriptors -> model: molecule CSV -> AQME CSEARCH or racerTS gs (conformers; SDF) -> optional AQME CMIN (xTB/MLIP optimisation of that folder, with AQME's filters) or FAMEX MINIMA (one optimisation per conformer with UMA/AIMNet2/Orb/PET-MAD/GFN2-xTB, energies and G in famex_results.csv) -> AQME QDESCP (xTB descriptors, Boltzmann-averaged; AQME-ROBERT_*.csv), DBSTEP or Morfeus (sterics; Morfeus writes morfeus_descriptors.csv, one row per conformer) -> merge with the measured property by code_name (write_file) -> ROBERT (--y <column> --names code_name).
    - Transition states: reaction SMILES -> TS-tools (TS geometries) -> racerTS ts on that folder (reacting atoms, 0-based) for TS conformers -> optimisation/QM outside LUCI -> GoodVibes on the .log/.out files for free energies and the energy profile.
    - Transition states with MLIPs (FAMEX): a TS guess folder -> FAMEX TS (method ts_local, Frequencies on: famex_results.csv must show exactly 1 imaginary frequency) -> FAMEX TS again on LUCI_REACT/FAMEX_TS with method path_irc (the path to both minima). From two minima instead: FAMEX MINIMA on reactant and product, then FAMEX TS with input 'Reactant and product' (ts_cineb, ts_growing_string or ts_dhs for the TS; path_neb for the path); both files need the same atoms in the same order. FAMEX atom indices (constraints) count from 0.
@@ -95,6 +99,7 @@ class AssistantSession(QObject):
     status = Signal(str)             # "Thinking...", "" = idle
     control_changed = Signal(bool)
     web_changed = Signal(bool)
+    model_changed = Signal(str)      # "provider:model"
     panel_changed = Signal(bool)
     screen_changed = Signal()
 
@@ -129,6 +134,15 @@ class AssistantSession(QObject):
             self.web = bool(value)
             self.web_changed.emit(self.web)
 
+    def model(self) -> str:
+        """'provider:model' the next question goes to."""
+        return cfg.chosen_model()
+
+    def set_model(self, choice: str):
+        if choice and choice != cfg.chosen_model():
+            cfg.save_model(choice)
+        self.model_changed.emit(cfg.chosen_model())
+
     def set_panel_visible(self, value: bool):
         self.panel_visible = bool(value)
         self.panel_changed.emit(self.panel_visible)
@@ -151,6 +165,10 @@ class AssistantSession(QObject):
     def screen_name(self) -> str:
         if getattr(self.screen.w, "is_home", lambda: False)():
             return "Home"
+        if getattr(self.screen.w, "is_workflows", lambda: False)():
+            page = self.screen.w.workflow_page
+            route = " -> ".join(PROGRAM_NAMES.get(k, k) for k in page.route)
+            return "Workflows" + (f" (route: {route})" if route else "")
         program, layer = self.where()
         if program:
             from ..registry import PROGRAM_BY_KEY
@@ -183,11 +201,13 @@ class AssistantSession(QObject):
         self.messages, self.history = [], []
         self.changed.emit()
 
-    def _trimmed_history(self) -> list:
-        recent = self.history[-2 * cfg.MEMORY_TURNS:]
-        return [{"role": m["role"], "content": m["content"][:cfg.MAX_TURN_CHARS]} for m in recent]
+    def _trimmed_history(self, compact: bool = False) -> list:
+        turns = cfg.COMPACT["memory_turns"] if compact else cfg.MEMORY_TURNS
+        chars = cfg.COMPACT["max_turn_chars"] if compact else cfg.MAX_TURN_CHARS
+        recent = self.history[-2 * turns:]
+        return [{"role": m["role"], "content": m["content"][:chars]} for m in recent]
 
-    def _context(self, screen_state, control, web, docs) -> str:
+    def _context(self, screen_state, control, web, docs, web_note="") -> str:
         now = datetime.datetime.now()
         from ..settings import current_platform
         lines = ["CONTEXT OF THIS QUESTION",
@@ -196,7 +216,7 @@ class AssistantSession(QObject):
                  "- Control mode: " + ("ON (you can drive the window with the action tools)." if control
                                        else "OFF (you cannot drive the window: explain, check and advise)."),
                  "- Web search: " + ("ON (use it only if the question needs outside information)." if web
-                                     else "OFF (no internet)."),
+                                     else web_note or "OFF (no internet)."),
                  f"- On screen now: {screen_state}"]
         if docs:
             lines.append("\nDOCUMENTATION RELATED TO THE QUESTION:")
@@ -210,7 +230,13 @@ class AssistantSession(QObject):
         self.messages.append({"role": "user", "text": text})
         self.busy = True
         self.changed.emit()
-        web = self.web
+        choice = cfg.chosen_model()
+        provider, model = split(choice)
+        compact = provider.compact
+        web = self.web and provider.web_search
+        web_note = ("OFF: the globe button is on, but web search only works with OpenAI models; "
+                    f"the user is talking to {label(choice)}. Say so if the question needs the web."
+                    if self.web and not provider.web_search else "")
         self.status.emit("Thinking and searching the web if needed..." if web else "Thinking...")
         program, layer = self.where()
         try:
@@ -218,22 +244,29 @@ class AssistantSession(QObject):
         except Exception as exc:
             screen_state = f"(the screen could not be read: {exc})"
         control = self.control or control_once
-        history = self._trimmed_history()
-        self._turn = {"control": control, "web": web, "rounds": 0, "text": text}
+        history = self._trimmed_history(compact)
+        self._turn = {"control": control, "web": web, "rounds": 0, "text": text, "choice": choice,
+                      "provider": provider,
+                      "tool_chars": cfg.COMPACT["max_tool_chars"] if compact else cfg.MAX_TOOL_CHARS}
         turn = self._turn
         scopes = kb.scopes_for(program, layer)
         static_ids = {f"program_{program}"} if program else set()
 
         def prepare():
             try:
-                docs = self.knowledge.search(text, scopes, static_ids)
+                if compact:
+                    docs = self.knowledge.search(text, scopes, static_ids, k=cfg.COMPACT["rag_chunks"],
+                                                 budget=cfg.COMPACT["rag_budget"])
+                else:
+                    docs = self.knowledge.search(text, scopes, static_ids)
             except Exception:
                 docs = []
-            turn["instructions"] = RULES + "\n\n" + kb.static_context(program, layer)
+            turn["instructions"] = RULES + "\n\n" + kb.static_context(
+                program, layer, compact=cfg.COMPACT["program_page"] if compact else 0)
             turn["tools"] = self.schemas(control, web)
-            items = history + [{"role": "developer", "content": self._context(screen_state, control, web, docs)},
-                               {"role": "user", "content": text}]
-            return client.respond(turn["instructions"], items, turn["tools"])
+            context = self._context(screen_state, control, web, docs, web_note)
+            items = history + [{"role": "developer", "content": context}, {"role": "user", "content": text}]
+            return client.respond(turn["instructions"], items, turn["tools"], choice=choice)
         self._start(prepare, self._on_response, self._on_failure)
         return True
 
@@ -259,7 +292,8 @@ class AssistantSession(QObject):
             return
         if index >= len(calls):
             self.status.emit("Thinking...")
-            self._start(lambda: client.respond(turn["instructions"], outputs, turn["tools"], response_id),
+            self._start(lambda: client.respond(turn["instructions"], outputs, turn["tools"], response_id,
+                                               choice=turn["choice"]),
                         self._on_response, self._on_failure)
             return
         call = calls[index]
@@ -267,7 +301,8 @@ class AssistantSession(QObject):
         def finish(result):
             if self._turn is not turn:
                 return
-            outputs.append({"type": "function_call_output", "call_id": call.call_id, "output": serialize(result)})
+            outputs.append({"type": "function_call_output", "call_id": call.call_id,
+                            "output": serialize(result, turn["tool_chars"])})
             self._run_calls(response_id, calls, index + 1, outputs)
 
         try:
@@ -343,7 +378,8 @@ class AssistantSession(QObject):
         self.changed.emit()
 
     def _on_failure(self, error):
-        self.messages.append({"role": "system", "text": client.explain_error(error)})
+        provider = self._turn["provider"] if self._turn else None
+        self.messages.append({"role": "system", "text": client.explain_error(error, provider)})
         self._turn = None
         self.busy = False
         self.status.emit("")

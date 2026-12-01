@@ -168,6 +168,11 @@ QFrame#programCard { background: @BLACK; border: 1px solid @LINE; @LEAF }
 QFrame#programCard[alt="true"] { @LEAF_MIRROR }
 QFrame#programCard:hover { border-color: @LINE_2; }
 QFrame#programCard QLabel, QFrame#programCard QWidget#formPanel { background: transparent; }
+QFrame#tutorialCard { background: @BLACK; border: 1px solid @LINE; @LEAF }
+QFrame#tutorialCard:hover { border-color: @LINE_2; }
+QFrame#tutorialCard[selected="true"] { background: @ORANGE_TINT; border-color: @ORANGE; }
+QFrame#tutorialCard QLabel { background: transparent; }
+QLabel#tutorialStep { color: @ORANGE; font-family: '@DISPLAY'; font-size: 10px; font-weight: 600; }
 QLabel#cardTitle { color: @CREAM; font-family: '@DISPLAY'; font-size: 16px; font-weight: 600; }
 QLabel#cardBody { color: @CREAM_2; font-size: 13px; font-weight: 400; }
 QLabel#cardNote { color: @CREAM_3; font-size: 12px; font-weight: 400; }
@@ -195,6 +200,7 @@ QPushButton#primaryButton:hover, QPushButton#runButton:hover, QPushButton#launch
 QPushButton#primaryButton { padding: 4px 16px; min-height: 28px; font-size: 12px; }
 QPushButton#launchButton { padding: 14px 18px; min-height: 58px; font-size: 15px; }
 QPushButton#secondaryButton { padding: 4px 14px; min-height: 28px; font-size: 12px; }
+QPushButton#secondaryButton:checked { background: @ORANGE; color: @ON_ACCENT; border-color: @ORANGE; }
 QPushButton#runButton, QPushButton#stopButton, QPushButton#packageBackButton {
     padding: 4px 16px; min-height: 26px; max-height: 30px; font-size: 12px; }
 QPushButton#stopButton { background: transparent; color: @RED; border: 1px solid @RED; }

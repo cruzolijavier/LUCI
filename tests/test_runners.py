@@ -1,6 +1,7 @@
 """Run each runner the way LUCI does (a separate Python, a JSON job) against fakes."""
 
 import ast
+import csv
 import json
 import os
 from pathlib import Path
@@ -297,7 +298,6 @@ def test_morfeus_table(tmp_path):
                                           "descriptors": "[sterimol,sasa]", "atom_1": 1, "atom_2": 2},
                        tmp_path, fake)
     assert result.returncode == 0, result.stderr
-    import csv
     rows = list(csv.DictReader((out / "morfeus_descriptors.csv").open()))
     assert [(r["code_name"], r["structure"]) for r in rows] == [("a", "1"), ("a", "2"), ("b", "1")]
     assert rows[0]["sterimol_B5"] == "2.5" and rows[0]["sasa_area"] == "20.0" and rows[0]["sasa_atom_area"] == "0.0"
@@ -362,7 +362,7 @@ def test_famex_minima_one_call_per_molecule_and_table(tmp_path):
     assert calls[0][3] == "CCO" and calls[0][calls[0].index("--embedder") + 1] == "rdkit"
     assert calls[0][calls[0].index("--backend") + 1] == "tblite" and "--freq" in calls[0]
     assert calls[2][calls[2].index("--default-charge") + 1] == "1"
-    rows = {r["name"]: r for r in __import__("csv").DictReader((out / "famex_results.csv").open())}
+    rows = {r["name"]: r for r in csv.DictReader((out / "famex_results.csv").open())}
     assert rows["ethanol"]["status"] == "ok" and float(rows["ethanol"]["energy_Eh"]) == pytest.approx(-1.0)
     assert rows["ethanol"]["n_imaginary"] == "0" and float(rows["ethanol"]["G_correction_eV"]) == 0.5
     assert rows["broken"]["status"] == "failed" and "broken" in result.stdout
@@ -371,7 +371,7 @@ def test_famex_minima_one_call_per_molecule_and_table(tmp_path):
     # A second run replaces the rows of the same molecules and keeps the others.
     csv_file.write_text("smiles,code_name\nCCO,ethanol\n")
     _run("famex_runner", {"molecules": str(csv_file)}, tmp_path, FAMEX_FAKES)
-    names = [r["name"] for r in __import__("csv").DictReader((out / "famex_results.csv").open())]
+    names = [r["name"] for r in csv.DictReader((out / "famex_results.csv").open())]
     assert sorted(names) == ["ammonium", "broken", "ethanol"]
 
 
@@ -418,9 +418,54 @@ def test_famex_ts_methods(tmp_path):
     call = _calls(out / "calls.jsonl")[1]
     assert call[:3] == ["path", "--strategy", "neb"] and call[3].endswith("r.xyz") \
         and call[4].endswith("p.xyz") and "--freq" not in call
-    rows = list(__import__("csv").DictReader((out / "famex_results.csv").open()))
+    rows = list(csv.DictReader((out / "famex_results.csv").open()))
     ts_row, path_row = rows
     assert ts_row["n_imaginary"] == "1" and ts_row["imaginary_cm-1"] == "350.0" and ts_row["status"] == "ok"
     assert path_row["highest_image"] == "1"
     assert float(path_row["barrier_kcal_mol"]) == pytest.approx(23.06, abs=0.01)
     assert float(path_row["reverse_barrier_kcal_mol"]) == pytest.approx(11.53, abs=0.01)
+
+
+def test_famex_and_morfeus_read_xyz_files(tmp_path):
+    """XYZ is FAMEX's and Morfeus' own format: given by hand, it is read as it is."""
+    folder = tmp_path / "xyz"
+    folder.mkdir()
+    (folder / "two.xyz").write_text("2\ncharge=-1 mult=2\nC 0 0 0\nH 0 0 1.09\n"
+                                    "2\nframe 2\nC 0 0 0\nH 0 0 1.10\n")
+    result, out = _run("famex_runner", {"structures": str(folder)}, tmp_path, FAMEX_FAKES)
+    assert result.returncode == 0, result.stderr
+    calls = _calls(out / "calls.jsonl")
+    assert [c[c.index("--output") + 1] for c in calls] == ["two_1_famex_minima_local.xyz",
+                                                             "two_2_famex_minima_local.xyz"]
+    assert Path(calls[0][3]).read_text().splitlines()[1] == "charge=-1 spin=2"
+    # Formats FAMEX reads itself (ASE) are passed on unchanged.
+    pdb = tmp_path / "mol.pdb"
+    pdb.write_text("ATOM      1  C   MOL     1       0.000   0.000   0.000  1.00  0.00           C\nEND\n")
+    result, out = _run("famex_runner", {"structures": str(pdb)}, tmp_path, FAMEX_FAKES)
+    assert _calls(out / "calls.jsonl")[-1][3] == str(pdb)
+    fake = {"morfeus/__init__.py": FAKE_MORFEUS, "numpy/__init__.py": "def array(x, dtype=None):\n    return x\n"}
+    result, out = _run("morfeus_runner", {"structures": str(folder), "atom_1": 1, "atom_2": 2,
+                                          "descriptors": "[sterimol]"}, tmp_path, fake)
+    assert result.returncode == 0, result.stderr
+    rows = list(csv.DictReader((out / "morfeus_descriptors.csv").open()))
+    assert len(rows) == 2
+
+
+def test_molsimplify_runs_its_own_input_file(tmp_path):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    exe = bindir / "molsimplify"
+    exe.write_text("#!/bin/sh\ncp \"$2\" \"$(dirname \"$2\")/ran.inp\"\n")
+    exe.chmod(0o755)
+    own = tmp_path / "mine.inp"
+    own.write_text("# mine\n-core fe\n-lig water\n-ligocc 6\n-rundir /somewhere/else\n-name myjob\n")
+    result, out = _run("molsimplify_runner", {"input_file": str(own), "ligalign": "True"}, tmp_path,
+                       extra_path=bindir)
+    assert result.returncode == 0, result.stderr
+    ran = (out / "ran.inp").read_text().splitlines()
+    assert "-core fe" in ran and "-ligalign True" in ran and "-skipANN True" in ran
+    assert "-rundir /somewhere/else" not in ran and f"-rundir {out}" in ran and "-name myjob" in ran
+    bad = tmp_path / "bad.inp"
+    bad.write_text("-lig water\n")
+    result, _ = _run("molsimplify_runner", {"input_file": str(bad)}, tmp_path, extra_path=bindir)
+    assert result.returncode == 1 and "-core" in result.stderr

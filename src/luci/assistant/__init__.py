@@ -1,7 +1,9 @@
-"""LUCI Assistant: an OpenAI (model Luna) helper inside the LUCI window.
+"""LUCI Assistant: a helper inside the LUCI window, on the model the user picks
+(OpenAI's GPT-6 Luna by default; also Claude, Gemini and Groq with the user's own keys).
 
-    config.py      model, token budget and where the API key is read from
-    client.py      calls to OpenAI: chat with tools, transcription, embeddings
+    providers.py   the companies and their models (the chat's model dropdown)
+    config.py      default model, token budget and where each API key is read from
+    client.py      calls to the chosen model: chat with tools, transcription, embeddings
     knowledge.py   what it knows: the window, the inputs, every program (from
                    the registry) and their upstream documentation (knowledge/)
     rag.py         search in that documentation (BM25 + embeddings)

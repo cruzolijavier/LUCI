@@ -74,6 +74,9 @@ class PackageForm(QWidget):
         self.sections: dict[str, CollapsibleGroupBox] = {}
         self.input_widgets: dict[str, QWidget] = {}
         self.destination: LabeledPath | None = None
+        # Where column pickers read the CSV header from (a workflow gives ROBERT the
+        # molecule CSV of its first step); default: this form's own input.
+        self.columns_source = None
         self._auto_destination = True
         self._setting_destination = False
 
@@ -484,6 +487,10 @@ class PackageForm(QWidget):
             self.destination.edit.setPlaceholderText(self._auto_destination_hint())
         self.update_preview()
 
+    def refresh_columns(self):
+        self._refresh_columns()
+        self.update_preview()
+
     def _refresh_columns(self):
         """Offer the input CSV's header to the column pickers, if any exist."""
         column_options = [o for o in self.package.options
@@ -491,7 +498,7 @@ class PackageForm(QWidget):
         if not column_options:
             return
         headers: list[str] = []
-        path = self.input_value()
+        path = self.columns_source() if self.columns_source is not None else self.input_value()
         if path:
             try:
                 with Path(path).open(newline="", encoding="utf-8-sig") as handle:

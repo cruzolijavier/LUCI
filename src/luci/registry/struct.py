@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from . import citations as C
 from .common import (
     AQME_COLUMNS, CHARGE_MULT, constraints, famex_method_options, molecules_input, opt, smiles_input,
     structures_input, switch,
 )
-from .model import Launch, ProgramSpec, Tags, Variant
+from .model import InputMode, Launch, ProgramSpec, Tags, Variant
 
 AQME_CSEARCH = ProgramSpec(
     key="aqme_csearch", name="AQME CSEARCH", layer="struct",
@@ -18,6 +19,12 @@ AQME_CSEARCH = ProgramSpec(
                                     output_subdir="CSEARCH",
                                     per_input_output="{name}_*.sdf")),),
     docs_url="https://aqme.readthedocs.io/en/latest/API/aqme.csearch.html",
+    citation=C.AQME,
+    uses=(
+        C.Uses(C.RDKIT),
+        C.Uses(C.CREST, "program", ("crest",)),
+        C.Uses(C.XTB, "program", ("crest",)),
+    ),
     input_help="Molecules: a CSV with smiles and code_name (charge, mult and complex_type columns "
                "are used too), or one SMILES. 3D structures: a folder of files to start from.",
     input_modes=(
@@ -68,6 +75,15 @@ AQME_CMIN = ProgramSpec(
                                     output_flag="--destination", run_from_input=True,
                                     output_subdir="CMIN", per_input_output="{name}_*.sdf")),),
     docs_url="https://aqme.readthedocs.io/en/latest/API/aqme.cmin.html",
+    citation=C.AQME,
+    uses=(
+        C.Uses(C.FAMEX, "program", ("xtb", "uma", "mace", "aimnet2", "orb", "so3lr")),
+        C.Uses(C.GFN2, "program", ("xtb",)),
+        C.Uses(C.UMA, "program", ("uma",)),
+        C.Uses(C.MACE, "program", ("mace",)),
+        C.Uses(C.AIMNET2, "program", ("aimnet2",)),
+        C.Uses(C.ORB, "program", ("orb",)),
+    ),
     input_modes=(
         structures_input("--files", help="A folder of conformers to optimize, for example a "
                                          "CSEARCH output folder. Non-SDF files are converted."),
@@ -99,23 +115,38 @@ MOLSIMPLIFY = ProgramSpec(
                       launch=Launch("runner", runner="molsimplify_runner",
                                     structure_outputs=("**/*.xyz",))),),
     docs_url="https://molsimplify.readthedocs.io/en/latest/",
-    input_modes=(),
+    citation=C.MOLSIMPLIFY,
+    input_modes=(
+        InputMode("build", "Build from the options below", "", "", dialog="none",
+                  help="Metal, ligands and geometry are given in the options."),
+        InputMode("input_file", "MolSimplify input file (.inp)", "--input_file",
+                  "MolSimplify input (*.inp *.in *.txt);;All files (*)",
+                  help="A molSimplify input file written by hand or by its GUI (-core, -lig, -ligocc, "
+                       "...). LUCI runs it as it is, with results in its own output folder."),
+    ),
     options=(
         opt("metal", "Metal", placeholder="fe", group="Structure generation", required=True,
+            visible_if=("@input", "build"),
             tooltip="Chemical symbol of the central metal atom of the complex, for example fe or pd."),
         opt("ligands", "Ligands", placeholder="water, cl", group="Structure generation", required=True,
+            visible_if=("@input", "build"),
             tooltip="Ligands placed around the metal: names from MolSimplify's dictionary, SMILES "
                     "or file paths, separated by commas."),
         opt("counts", "Ligand counts", placeholder="4, 2", group="Structure generation",
+            visible_if=("@input", "build"),
             tooltip="How many copies of each ligand to attach, in the same order as the ligand list."),
         opt("oxstate", "Oxidation state", "number", placeholder="2", group="Structure generation",
+            visible_if=("@input", "build"),
             tooltip="Formal oxidation state of the metal centre, used to assign the total charge."),
         opt("coord", "Coordination number", "number", placeholder="6", group="Structure generation",
+            visible_if=("@input", "build"),
             tooltip="Coordination number, that is how many donor atoms bind the metal."),
         opt("geometry", "Geometry", placeholder="oct", group="Structure generation",
+            visible_if=("@input", "build"),
             tooltip="Coordination geometry code, for example oct, thd or sqp. Leave empty to let "
                     "MolSimplify choose from the coordination number."),
         opt("spin", "Spin multiplicity", "number", placeholder="1", group="Electronic structure",
+            visible_if=("@input", "build"),
             tooltip="Spin multiplicity (2S+1) of the complex: 1 for a closed shell, 2 for one unpaired electron."),
         switch("ann", "ANN predictions", "Run MolSimplify's neural-network checks (spin splitting, "
                "bond lengths). Off by default: its models need Keras 2 and stop the run with the "
@@ -138,8 +169,8 @@ RACERTS = ProgramSpec(
                                     structure_outputs=("*_racerts.xyz",),
                                     per_input_output="{name}_racerts.xyz")),),
     docs_url="https://digital-chemistry-laboratory.github.io/racerts/cli/",
-    citation="Schmid, S. P.; Seng, H.; Klay, T.; Jorner, K. racerTS: rapid conformer ensembles "
-             "with RDKit for transition states (digital-chemistry-laboratory/racerts).",
+    citation=C.RACERTS,
+    uses=(C.Uses(C.RDKIT),),
     input_help="Ground state: molecules (a CSV with smiles and code_name, or one SMILES) or a folder "
                "of 3D structures. Transition state and fixed core: a folder of 3D structures (the TS "
                "or reference geometry); a file with several structures starts from the first one. "
@@ -215,8 +246,6 @@ RACERTS = ProgramSpec(
 )
 
 FAMEX_DOCS = "https://famex.readthedocs.io/en/latest/"
-FAMEX_CITATION = ("FAMEX: Fast Mechanistic Explorer, Laplaza lab (rlaplaza-lab/famex), "
-                  "https://github.com/rlaplaza-lab/famex")
 FAMEX_MINIMA = ProgramSpec(
     key="famex_minima", name="FAMEX MINIMA", layer="struct",
     description="Geometry optimization of molecules and structures with machine-learned "
@@ -229,7 +258,8 @@ FAMEX_MINIMA = ProgramSpec(
                                     per_input_output="{name}_famex_*.xyz"),
                       env_vars=(("HF_TOKEN", "{hf_token}"),)),),
     docs_url=FAMEX_DOCS,
-    citation=FAMEX_CITATION,
+    citation=C.FAMEX,
+    uses=(*C.FAMEX_POTENTIALS, C.Uses(C.RDKIT, "@input", ("molecules", "smiles"))),
     input_help="Molecules: a CSV with smiles and code_name (charge and mult columns are used), or "
                "one SMILES; FAMEX builds the 3D structure with RDKit. 3D structures: a folder; "
                "every structure of every file is optimized (a CSEARCH ensemble gives one result "

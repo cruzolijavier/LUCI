@@ -76,7 +76,7 @@ def _converse(app, window, monkeypatch, script, text, control=True):
     session.knowledge._embeddings_ok = False
     seen = []
 
-    def respond(instructions, items, tools, previous_id=None):
+    def respond(instructions, items, tools, previous_id=None, **_kwargs):
         seen.append({"instructions": instructions, "items": items, "tools": [t.get("name") for t in tools]})
         step = script.pop(0)
         if isinstance(step, str):

@@ -374,8 +374,10 @@ class SettingsDialog(QDialog):
         title.setObjectName("pageTitle")
         layout.addWidget(title)
         caption = QLabel("Programs LUCI cannot install for you (licensed or not packaged; Gaussian, "
-                         "ORCA, g-xTB and the Hugging Face token are only used by Linux programs), "
-                         "and where results go.")
+                         "ORCA and g-xTB are only used by Linux programs), the Hugging Face token "
+                         "for the UMA models, "
+                         "your API keys for the assistant (one company is enough; the model is chosen "
+                         "in the chat), and where results go.")
         caption.setObjectName("pageCaption")
         caption.setWordWrap(True)
         layout.addWidget(caption)
@@ -397,29 +399,39 @@ class SettingsDialog(QDialog):
         self.gxtb.setText(self.settings.gxtb_path)
         self.hf_token = QLineEdit(self.settings.hf_token)
         self.hf_token.setEchoMode(QLineEdit.Password)
-        self.hf_token.setPlaceholderText("hf_... (only for UMA models: ThermoMLIP, TS-tools MLIP)")
+        self.hf_token.setPlaceholderText("hf_... (only for UMA models: FAMEX, ThermoMLIP, TS-tools MLIP)")
         self.results = LabeledPath("Default results folder", "", directory=True)
         self.results.setText(self.settings.results_dir)
         self.results.edit.setPlaceholderText(str(Settings().default_results_dir()))
         self.pixi = LabeledPath("pixi executable", "All files (*)")
         self.pixi.setText(self.settings.pixi_path)
         self.pixi.edit.setPlaceholderText("Automatic (PATH, or downloaded by LUCI)")
-        self.openai_key = QLineEdit(self.settings.openai_api_key)
-        self.openai_key.setEchoMode(QLineEdit.Password)
-        self.openai_key.setPlaceholderText("sk-... (the LUCI assistant; or put it in openai_key.txt)")
+        # The assistant's API keys: each user writes their own (one is enough).
+        from ..assistant.providers import PROVIDERS
+        self.api_keys = {}
+        for provider in PROVIDERS:
+            edit = QLineEdit(getattr(self.settings, provider.setting))
+            edit.setEchoMode(QLineEdit.Password)
+            edit.setPlaceholderText(f"{provider.key_prefix}...  (assistant; create it at {provider.key_url})")
+            edit.setToolTip(f"Your {provider.name} API key, for the assistant's {provider.name} models. "
+                            f"Create one at {provider.key_url}. One key of any company is enough; "
+                            "choose the model in the chat.")
+            self.api_keys[provider] = edit
+        self.openai_key = self.api_keys[PROVIDERS[0]]
         self.restricted = QCheckBox("Restricted network (firewall blocks the conda/PyPI name mapping)")
         self.restricted.setChecked(self.settings.restricted_network)
         form.addRow(row_label("Gaussian 16"), self.gaussian)
         form.addRow(row_label("ORCA"), self.orca)
         form.addRow(row_label("g-xTB"), self.gxtb)
         form.addRow(row_label("Hugging Face token"), self.hf_token)
-        form.addRow(row_label("OpenAI API key"), self.openai_key)
+        for provider, edit in self.api_keys.items():
+            form.addRow(row_label(f"{provider.name} API key"), edit)
         form.addRow(row_label("Results folder"), self.results)
         form.addRow(row_label("pixi"), self.pixi)
         form.addRow("", self.restricted)
         layout.addLayout(form)
         layout.addStretch(1)
-        fit_to_screen(self, 760, 560)
+        fit_to_screen(self, 760, 680)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
@@ -430,7 +442,8 @@ class SettingsDialog(QDialog):
         self.settings.orca_dir = self.orca.text()
         self.settings.gxtb_path = self.gxtb.text()
         self.settings.hf_token = self.hf_token.text().strip()
-        self.settings.openai_api_key = self.openai_key.text().strip()
+        for provider, edit in self.api_keys.items():
+            setattr(self.settings, provider.setting, edit.text().strip())
         self.settings.results_dir = self.results.text()
         self.settings.pixi_path = self.pixi.text()
         self.settings.restricted_network = self.restricted.isChecked()

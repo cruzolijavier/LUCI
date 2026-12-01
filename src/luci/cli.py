@@ -1,6 +1,8 @@
 """LUCI command line.
 
     luci <layer> --backend <program> [input] [--variant V] [--output-dir D] [--dry-run] -- <native flags>
+    luci workflow [input] [--output-dir D] [--dry-run] --step <program> <flags> --step <program> <flags> ...
+    luci workflow --have smiles --want pred        every chain of programs, and its command
     luci check molecules.csv | structures_folder
     luci programs [--layer L] [--have smiles,structures]
     luci env list | install <program> | update <program> | uninstall <program> | path
@@ -15,6 +17,15 @@ program's own format):
     --molecule SMILES           one SMILES (name it with --code-name NAME)
     --structures FOLDER         a folder of 3D structures (given to the program as SDF)
     --skip-invalid              leave out molecules or files with errors instead of stopping
+
+Workflows run several programs in a row in one project folder, each step reading
+the previous step's results (3D structures, or descriptors joined with the measured
+values of the molecule CSV for ROBERT). Each --step takes the program's own flags:
+    luci workflow --molecules mols.csv --output-dir project \
+        --step aqme_csearch --program rdkit --sample 10 --step aqme_qdescp --step robert --y yield
+Results: as usual in project/LUCI_<LAYER>/<Program>/, and project/LUCI_workflows.dat.
+What you can have: smiles, structures, qm_output, reaction, table, none.
+What you can want: struct, thermo, react, feat, pred, design.
 
 LUCI 0.1 commands keep working: ``luci --conf --aqme ...``, ``luci gopt ...``,
 ``luci --pred --robert ...`` and ``luci conf --molsimplify ...``.
@@ -319,6 +330,63 @@ def _cmd_env(args: list[str]) -> int:
     return 2
 
 
+def _cmd_workflow(args: list[str]) -> int:
+    """luci workflow: routes (--have/--want) or a chain of --step's run in one project folder."""
+    from .inputs import LuciInputs
+    from .workflows import WorkflowError, explain_routes, parse_steps, run_workflow
+    if not args or args[0] in ("--help", "-h"):
+        print(HELP)
+        return 0
+    head = args[:args.index("--step")] if "--step" in args else list(args)
+    tail = args[len(head):]
+    values = {"--molecules": "", "--molecule": "", "--code-name": "", "--structures": "",
+              "--output-dir": "", "--have": "", "--want": ""}
+    flags = {"--skip-invalid": False, "--dry-run": False}
+    index = 0
+    while index < len(head):
+        name, equals, value = head[index].partition("=")
+        if name in flags:
+            flags[name] = True
+        elif name in values:
+            if not equals:
+                if index + 1 >= len(head):
+                    print(f"luci: {name} needs a value", file=sys.stderr)
+                    return 2
+                value = head[index + 1]
+                index += 1
+            values[name] = value
+        else:
+            print(f"luci: '{head[index]}' is not an option of luci workflow (the programs' own flags "
+                  "go after --step <program>)", file=sys.stderr)
+            return 2
+        index += 1
+    if values["--have"] or values["--want"]:
+        if not (values["--have"] and values["--want"]):
+            print("luci: give both --have (e.g. smiles,structures) and --want (e.g. pred)", file=sys.stderr)
+            return 2
+        have = {part.strip().lower() for part in values["--have"].split(",") if part.strip()}
+        try:
+            want = layer(values["--want"]).key
+            print(explain_routes(have, want))
+        except (KeyError, WorkflowError) as exc:
+            print(f"luci: {exc.args[0]}", file=sys.stderr)
+            return 2
+        return 0
+    given = [k for k in ("--molecules", "--molecule", "--structures") if values[k]]
+    if len(given) > 1:
+        print("luci: give one input: --molecules, --molecule or --structures", file=sys.stderr)
+        return 2
+    inputs = LuciInputs(values["--molecules"], values["--molecule"], values["--code-name"],
+                        values["--structures"], flags["--skip-invalid"])
+    try:
+        steps = parse_steps(tail)
+        return run_workflow(steps, inputs, output_dir=values["--output-dir"], dry_run=flags["--dry-run"],
+                            luci_argv=["workflow", *args])
+    except (WorkflowError, EnvError, ValueError) as exc:
+        print(f"[LUCI] Error: {exc}", file=sys.stderr, flush=True)
+        return 1
+
+
 def _cmd_check(args: list[str]) -> int:
     """Check a molecule CSV or a folder of structures without running anything."""
     from .chem.molecules import format_report, read_molecules
@@ -369,6 +437,8 @@ def run(argv: list[str] | None = None) -> int:
         return _cmd_env(argv[1:])
     if argv[0] == "check":
         return _cmd_check(argv[1:])
+    if argv[0] == "workflow":
+        return _cmd_workflow(argv[1:])
     parsed = parse(argv)
     if not parsed["layer"]:
         print(HELP)

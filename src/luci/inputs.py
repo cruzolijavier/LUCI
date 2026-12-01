@@ -170,7 +170,8 @@ def _molecules(program: ProgramSpec, inputs: LuciInputs, outdir: Path, result: M
     if kind == "smiles":
         molset = single_molecule(inputs.molecule, inputs.code_name)
     else:
-        molset = read_molecules(inputs.molecules)
+        native_mode = mode if mode.kind == "molecules" else molecules_mode(program)
+        molset = read_molecules(inputs.molecules, native_mode.columns if native_mode else (), program.name)
     result.molecules = molset
     report = format_report(molset)
     if not molset.file_ok:
@@ -265,6 +266,63 @@ def structure_option_values(program: ProgramSpec, native: list[str], style: str 
         elif token in wanted and index + 1 < len(native):
             found.append((index + 1, "", wanted[token], native[index + 1]))
     return found
+
+
+REACTION_COLUMNS = ("reaction", "reaction_smiles", "rxn_smiles", "rxn", "reaction_smi", "smiles")
+
+
+def prepare_reaction_tables(program: ProgramSpec, native: list[str], outdir: Path, *,
+                            dry_run: bool = False) -> tuple[list[str], list[str]]:
+    """A reaction CSV (code_name, reaction) given where a program wants its text list of
+    reactions (TS-tools: "<id> <reaction SMILES>" per line) -> that text file.
+
+    The program's own text file passes unchanged. Returns (tokens, report lines).
+    """
+    from .chem.molecules import NAME_ALIASES, NAME_COLUMN, name_issues
+    from .chem.table import read_table
+    flags = {m.flag: m for m in program.input_modes if m.table == "reactions" and m.flag}
+    tokens, lines = list(native), []
+    for index, token in enumerate(native[:-1]):
+        mode = flags.get(token)
+        path = Path(native[index + 1]).expanduser()
+        if mode is None or path.suffix.lower() != ".csv":
+            continue
+        table = read_table(path, what="reaction CSV")
+        problems = [issue.text() for issue in table.issues if issue.level == "error"]
+        name_col = table.column(NAME_COLUMN, *NAME_ALIASES) if table.ok else None
+        rxn_col = table.column(*REACTION_COLUMNS) if table.ok else None
+        if table.ok and name_col is None:
+            problems.append("There is no code_name column.")
+        if table.ok and rxn_col is None:
+            problems.append("There is no reaction column (reaction, reaction_smiles or rxn_smiles).")
+        written, seen = [], set()
+        if not problems:
+            for line, row in zip(table.lines, table.rows):
+                cells = row + [""] * (len(table.header) - len(row))
+                name, rxn = cells[name_col].strip(), cells[rxn_col].strip()
+                safe, issues = name_issues(name)
+                errors = [i.text() for i in issues if i.level == "error"]
+                if not rxn:
+                    errors.append("the reaction cell is empty")
+                elif ">>" not in rxn:
+                    errors.append("the reaction has no '>>' (reactants>>products)")
+                if safe.lower() in seen:
+                    errors.append(f"the code_name {safe} is repeated")
+                if errors:
+                    problems.append(f"Line {line} ({name or 'no name'}): " + "; ".join(errors))
+                    continue
+                seen.add(safe.lower())
+                written.append(f"{safe} {rxn}")
+        if problems or not written:
+            raise InputError(f"The reaction CSV {path.name} cannot be used:\n"
+                             + "\n".join("  " + p for p in (problems or ["It has no reactions."])))
+        target = outdir / INPUT_COPY_DIR / (_file_name(path.stem) + ".txt")
+        if not dry_run:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("\n".join(written) + "\n", encoding="utf-8")
+        tokens[index + 1] = str(target)
+        lines.append(f"Reactions ({path.name}): {len(written)}, written for {program.name} as {target.name}")
+    return tokens, lines
 
 
 STRUCTURE_OPTION_MANIFEST = ".luci-structure-options.json"

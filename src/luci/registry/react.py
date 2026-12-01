@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from . import citations as C
 from .common import REACTION_FILTER, famex_method_options, opt, structures_input, switch
 from .model import INPUT_GROUP, InputMode, Launch, ProgramSpec, Tags, Variant
-from .struct import FAMEX_CITATION, FAMEX_DOCS
+from .struct import FAMEX_DOCS
 
 _TS_ARGS = (("--xtb-external-path", "{source}/xtb_external_script/xtb_external.py"),)
 _TS_COMMAND = ("python", "{source}/run_scripts/run_ts_searcher.py")
@@ -34,11 +35,20 @@ TS_TOOLS = ProgramSpec(
                           "A CUDA GPU")),
     ),
     docs_url="https://github.com/chimie-paristech-CTM/TS-tools",
-    citation="TS-tools, Stuyver group (Chimie ParisTech).",
-    input_modes=(InputMode("input_file", "Reaction list (.txt)", "--input-file", REACTION_FILTER,
-                           help="Text file with one reaction per line: an id, a space and the "
-                                "atom-mapped reaction SMILES, e.g. "
-                                "R1 [H:2][C:1]([H:3])([H:4])[Cl:5].[Br-:6]>>[H:2][C:1]([H:3])([H:4])[Br:6].[Cl-:5]"),),
+    citation=C.TS_TOOLS,
+    uses=(
+        C.Uses(C.AUTODE),
+        C.Uses(C.GFN2, "@variant", ("xtb",)),
+        C.Uses(C.GXTB, "@variant", ("gxtb",)),
+        C.Uses(C.UMA, "@variant", ("mlip",)),
+    ),
+    input_modes=(InputMode("input_file", "Reactions (.txt or CSV)", "--input-file", REACTION_FILTER,
+                           table="reactions",
+                           help="TS-tools' own text file, one reaction per line: an id, a space and "
+                                "the atom-mapped reaction SMILES, e.g. "
+                                "R1 [H:2][C:1]([H:3])([H:4])[Cl:5].[Br-:6]>>[H:2][C:1]([H:3])([H:4])[Br:6].[Cl-:5]. "
+                                "Or a CSV with the columns code_name and reaction (LUCI writes the "
+                                "text file)."),),
     options=(
         opt("solvent", "Solvent", placeholder="water", group="Solvation",
             visible_if=("@variant", _XTB_VARIANTS),
@@ -85,7 +95,8 @@ FAMEX_TS = ProgramSpec(
                                     per_input_output="{name}_famex_*.xyz"),
                       env_vars=(("HF_TOKEN", "{hf_token}"),)),),
     docs_url=FAMEX_DOCS,
-    citation=FAMEX_CITATION,
+    citation=C.FAMEX,
+    uses=C.FAMEX_POTENTIALS,
     input_help="TS optimization and IRC: a folder of 3D structures (TS guesses), one run per "
                "structure. Searches between two minima (interpolation, CI-NEB, growing string, "
                "DHS, NEB): a reactant and a product file with the same atoms in the same order.",

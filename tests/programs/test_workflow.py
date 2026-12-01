@@ -58,3 +58,29 @@ def test_failed_run_is_recorded(work, luci):
     assert run.code != 0
     data = luci_data(work / "LUCI_FEAT")
     assert "DBSTEP" in data and f"failed (exit code {run.code})" in data
+
+
+def test_workflow_chain_smiles_to_model(work, luci):
+    """One command: SMILES -> conformers (CSEARCH) -> descriptors (Morfeus) -> model (ROBERT).
+
+    inputs/boiling_points.csv: 32 molecules with their normal boiling points (CRC values).
+    """
+    for env in ("aqme", "morfeus", "robert"):
+        require_env(env)
+    run = luci(work, "workflow", "--molecules", "boiling_points.csv", "--output-dir", "project",
+               "--step", "aqme_csearch", "--program", "rdkit", "--sample", "2",
+               "--step", "morfeus", "--descriptors", "[sasa,dispersion]",
+               "--step", "robert", "--y", "bp_C", "--model", "[MVL,RF]", "--repeat_kfolds", "2").ok()
+    root = work / "project"
+    assert "Workflow: AQME CSEARCH -> Morfeus -> ROBERT" in run.output
+    merged = root / "LUCI_PRED" / "ROBERT" / "morfeus_descriptors_bp_C.csv"
+    rows = read_csv(merged)
+    assert len(rows) == 32 and {"code_name", "bp_C", "sasa_area"} <= set(rows[0])
+    for step in ("CURATE", "GENERATE", "PREDICT"):
+        assert (root / "LUCI_PRED" / "ROBERT" / step).is_dir(), f"ROBERT did not run {step}"
+    workflow = (root / "LUCI_workflows.dat").read_text(encoding="utf-8")
+    assert "finished correctly" in workflow and "luci workflow --molecules boiling_points.csv" in workflow
+    assert "AQME: Automated" in workflow and "ROBERT: Bridging" in workflow
+    for layer in ("LUCI_STRUCT", "LUCI_FEAT", "LUCI_PRED"):
+        assert "Workflow     : step" in luci_data(root / layer)
+    assert "Input from   : LUCI_STRUCT/AQME_CSEARCH" in luci_data(root / "LUCI_FEAT")

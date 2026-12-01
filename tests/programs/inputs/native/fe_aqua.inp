@@ -1,0 +1,9 @@
+# molSimplify input: hexaaqua iron(II), high spin
+-core fe
+-lig water
+-ligocc 6
+-coord 6
+-geometry oct
+-oxstate 2
+-spin 5
+-name fe_aqua

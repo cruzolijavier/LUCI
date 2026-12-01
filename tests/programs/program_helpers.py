@@ -60,17 +60,45 @@ def require_env(key: str) -> None:
 class Run:
     """A finished ``luci`` command: exit code and everything it printed."""
 
-    def __init__(self, completed: subprocess.CompletedProcess, cwd: Path):
+    def __init__(self, completed: subprocess.CompletedProcess, cwd: Path, args: tuple = ()):
         self.code = completed.returncode
         self.output = completed.stdout
         self.cwd = cwd
+        self.args = list(args)
 
     def tail(self, lines: int = 60) -> str:
         return "\n".join(self.output.splitlines()[-lines:])
 
     def ok(self) -> "Run":
         assert self.code == 0, f"luci exited with {self.code}:\n{self.tail()}"
+        self.check_citations()
         return self
+
+    def data_block(self) -> str:
+        """This run's block of LUCI_data.dat (the last one of the file LUCI announced)."""
+        for line in self.output.splitlines():
+            if line.startswith("[LUCI] What was done is written in "):
+                path = Path(line.split(" written in ", 1)[1].strip())
+                return path.read_text(encoding="utf-8").split("-" * 78)[-1]
+        raise AssertionError("LUCI did not say where LUCI_data.dat is:\n" + self.tail())
+
+    def check_citations(self) -> None:
+        """Every run writes the reference of its program (and of what it used) in LUCI_data.dat."""
+        if "--backend" not in self.args:
+            return
+        from luci.layout import run_citations
+        from luci.registry import program
+        spec = program(self.args[self.args.index("--backend") + 1])
+        variant = spec.variant(self.args[self.args.index("--variant") + 1]) \
+            if "--variant" in self.args else spec.variant()
+        native = self.args[self.args.index("--") + 1:] if "--" in self.args else []
+        block = " ".join(self.data_block().split())
+        assert "Cite :" in block, f"no Cite line for {spec.name} in LUCI_data.dat"
+        own = self.args[:self.args.index("--")] if "--" in self.args else self.args
+        kind = ("molecules" if "--molecules" in own else "smiles" if "--molecule" in own
+                else "structures" if "--structures" in own else "")
+        for cite in run_citations(spec, variant, native, kind):
+            assert " ".join(cite.split()) in block, f"{spec.name}: '{cite[:60]}...' not cited"
 
     def output_folder(self) -> Path:
         """The folder LUCI announced with '[LUCI] Output folder: ...'."""
@@ -106,7 +134,7 @@ def luci():
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                                    errors="replace", timeout=timeout)
-        return Run(completed, cwd)
+        return Run(completed, cwd, args)
     return run
 
 

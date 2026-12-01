@@ -21,10 +21,11 @@ def app():
 def window(app, tmp_path, monkeypatch):
     monkeypatch.setenv("LUCI_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("LUCI_UPDATER", "1")
-    for name in ("LUCI_OPENAI_API_KEY", "OPENAI_API_KEY"):
-        monkeypatch.delenv(name, raising=False)
     from luci.assistant import config
-    monkeypatch.setattr(config, "key_files", lambda: [tmp_path / "none.txt"])
+    from luci.assistant.providers import PROVIDERS
+    for name in (n for p in PROVIDERS for n in p.env):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(config, "key_files", lambda *a: [tmp_path / "none.txt"])
     # Never ask the real GitHub from a test: the automatic check after 4 s used to start a
     # real download thread that outlived the window (and crashed a later test on CircleCI).
     from luci.gui import updater_ui

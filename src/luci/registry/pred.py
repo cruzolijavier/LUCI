@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from . import citations as C
 from .common import CSV_FILTER, opt, switch
 from .model import FLAG_ONLY, INPUT_GROUP, InputMode, Launch, ProgramSpec, Tags, Variant
 
@@ -17,6 +18,8 @@ ROBERT = ProgramSpec(
                       # environment's Library\bin, not in a GTK runtime. Ignored elsewhere.
                       env_vars=(("WEASYPRINT_DLL_DIRECTORIES", "{env}/Library/bin"),)),),
     docs_url="https://robert.readthedocs.io/en/latest/",
+    citation=C.ROBERT,
+    uses=(C.Uses(C.ROBERT_LOW_DATA), C.Uses(C.SKLEARN), C.Uses(C.SHAP)),
     input_modes=(InputMode("csv_name", "Training CSV", "--csv_name", CSV_FILTER,
                            help="CSV with one row per datapoint and one column per descriptor."),),
     options=(

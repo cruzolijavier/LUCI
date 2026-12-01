@@ -41,11 +41,12 @@ class Wait:
         self.ready, self.result, self.seconds = ready, result, seconds
 
 
-def serialize(result) -> str:
+def serialize(result, limit: int | None = None) -> str:
     text = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str,
                                                               separators=(",", ":"))
-    if len(text) > cfg.MAX_TOOL_CHARS:
-        text = text[:cfg.MAX_TOOL_CHARS] + "...[cut: ask for less]"
+    limit = limit or cfg.MAX_TOOL_CHARS
+    if len(text) > limit:
+        text = text[:limit] + "...[cut: ask for less]"
     return text
 
 

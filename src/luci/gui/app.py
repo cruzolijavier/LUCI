@@ -344,6 +344,7 @@ class HomePage(QWidget):
 
     layer_requested = Signal(str)
     program_requested = Signal(str)
+    workflows_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -362,8 +363,8 @@ class HomePage(QWidget):
         title = QLabel("Choose a layer")
         title.setObjectName("heroTitle")
         texts.addWidget(title)
-        sub = QLabel("Each layer is one step of the workflow. Open a layer to see its programs, "
-                     "or go straight to one.")
+        sub = QLabel("Each layer is one kind of result. Open a layer to see its programs, go "
+                     "straight to one, or build a workflow that chains several.")
         sub.setObjectName("pageSubtitle")
         sub.setWordWrap(True)
         texts.addWidget(sub)
@@ -376,7 +377,15 @@ class HomePage(QWidget):
         self.search.returnPressed.connect(self._open_first_match)
         search_row = QHBoxLayout()
         search_row.addWidget(self.search, 3)
-        search_row.addStretch(2)
+        self.workflow_button = QPushButton("Build a workflow  \u2192")
+        self.workflow_button.setObjectName("primaryButton")
+        self.workflow_button.setCursor(Qt.PointingHandCursor)
+        self.workflow_button.setMinimumHeight(38)
+        self.workflow_button.setToolTip("Say what you have and what you want: LUCI shows the programs "
+                                        "that get you there and runs them in a row")
+        self.workflow_button.clicked.connect(self.workflows_requested.emit)
+        search_row.addWidget(self.workflow_button, 0)
+        search_row.addStretch(1)
         texts.addLayout(search_row)
         texts.addStretch(1)
         hero.addLayout(texts, 1)
@@ -865,6 +874,8 @@ class MainWindow(QMainWindow):
         tools.addAction(QAction("Environments...", self, triggered=self.open_environments))
         tools.addAction(QAction("Settings...", self, triggered=self.open_settings))
         help_menu = self.menuBar().addMenu("Help")
+        help_menu.addAction(QAction("Tutorials...", self, triggered=self.open_tutorials))
+        help_menu.addSeparator()
         # "Update LUCI" at the right of the menu bar (a red "!" when a new version is waiting).
         self.update_button = None
         if updater_ui.enabled():
@@ -937,6 +948,14 @@ class MainWindow(QMainWindow):
         self.layer_list.setSpacing(0)
         self.layer_list.setFrameShape(QFrame.NoFrame)
         side.addWidget(self.layer_list, 1)
+        self.layer_list.itemClicked.connect(lambda item: self.open_layer(item.data(Qt.UserRole)))
+        self.workflows_button = QPushButton("Workflows")
+        self.workflows_button.setObjectName("secondaryButton")
+        self.workflows_button.setCheckable(True)
+        self.workflows_button.setCursor(Qt.PointingHandCursor)
+        self.workflows_button.setToolTip("Chain several programs: from what you have to what you want")
+        self.workflows_button.clicked.connect(self.show_workflows)
+        side.addWidget(self.workflows_button)
         # Footer: documentation link (not published yet), contact and the running version.
         footer = QHBoxLayout()
         footer.setContentsMargins(4, 4, 0, 0)
@@ -980,12 +999,18 @@ class MainWindow(QMainWindow):
         self.home = HomePage()
         self.home.layer_requested.connect(self.open_layer)
         self.home.program_requested.connect(self.open_program)
+        self.home.workflows_requested.connect(self.show_workflows)
         self.home_scroll = QScrollArea()
         self.home_scroll.setWidgetResizable(True)
         self.home_scroll.setFrameShape(QFrame.NoFrame)
         self.home_scroll.setWidget(self.home)
         self.home_scroll.hide()
         right_layout.addWidget(self.home_scroll, 1)
+        from .workflow_page import WorkflowPage
+        self.workflow_page = WorkflowPage(self.settings)
+        self.workflow_page.environments_changed.connect(self.refresh_all)
+        self.workflow_page.hide()
+        right_layout.addWidget(self.workflow_page, 1)
         outer.addWidget(right, 1)
 
         self.setStatusBar(QStatusBar())
@@ -1020,6 +1045,8 @@ class MainWindow(QMainWindow):
         self._logo_size = 0
         self._fit_sidebar()
         self.home.set_logo()
+        if hasattr(self, "workflow_page"):
+            self.workflow_page.apply_theme()
         self.mail_button.setIcon(envelope_icon(theme.CREAM))
         self._refresh_theme_button()
         if self.update_button is not None:
@@ -1076,8 +1103,39 @@ class MainWindow(QMainWindow):
     def is_home(self) -> bool:
         return self._home
 
+    def show_workflows(self):
+        """The Workflows page (sidebar visible, no layer page)."""
+        self.leave_home()
+        self.stack.hide()
+        self.filter_bar.hide()
+        self.workflow_page.refresh()
+        self.workflow_page.show()
+        self.workflows_button.setChecked(True)
+        # No layer is open: none highlighted in the sidebar.
+        self.layer_list.blockSignals(True)
+        self.layer_list.setCurrentRow(-1)
+        self.layer_list.clearSelection()
+        self.layer_list.blockSignals(False)
+        self.apply_filter(getattr(self, "_have", set()))  # repaints the sidebar: no layer selected
+        self.statusBar().showMessage("Workflows")
+
+    def is_workflows(self) -> bool:
+        return self.workflow_page.isVisible()
+
+    def _hide_workflows(self):
+        if self.workflow_page.isVisible():
+            self.workflow_page.hide()
+            self.stack.show()
+        self.workflows_button.setChecked(False)
+        if self.layer_list.currentRow() < 0:
+            self.layer_list.blockSignals(True)
+            self.layer_list.setCurrentRow(self.stack.currentIndex())
+            self.layer_list.blockSignals(False)
+            self.apply_filter(getattr(self, "_have", set()))
+
     def show_home(self):
         """The "Choose a layer" page; the sidebar comes back with the first layer opened."""
+        self._hide_workflows()
         self._home = True
         self.sidebar.hide()
         self.filter_bar.hide()
@@ -1103,6 +1161,7 @@ class MainWindow(QMainWindow):
     def open_layer(self, key: str):
         row = next(i for i, spec in enumerate(LAYERS) if spec.key == find_layer(key).key)
         self.leave_home()
+        self._hide_workflows()
         if self.layer_list.currentRow() != row:
             self.layer_list.setCurrentRow(row)
         else:
@@ -1117,6 +1176,7 @@ class MainWindow(QMainWindow):
         if row < 0:
             return
         self.leave_home()
+        self._hide_workflows()
         spec = LAYERS[row]
         previous = self.current_workspace() if self.stack.count() else None
         if previous is not None and previous is not self.workspaces[spec.key]:
@@ -1214,6 +1274,14 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError, KeyError, StopIteration, TypeError, AttributeError) as exc:
             QMessageBox.critical(self, "Could not load workflow", str(exc))
 
+    def open_tutorials(self, tutorial: str = "programs"):
+        """Help > Tutorials: guided tours of LUCI with the real screens."""
+        from .tutorials import TutorialsDialog
+        self._tutorials = TutorialsDialog(self, tutorial)
+        self._tutorials.setAttribute(Qt.WA_DeleteOnClose)
+        self._tutorials.show()   # not modal: LUCI stays usable next to it
+        return self._tutorials
+
     def about(self):
         QMessageBox.about(
             self, "About LUCI",
@@ -1223,6 +1291,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent):
         running = [page for ws in self.workspaces.values() for page in ws.running_pages()]
+        if self.workflow_page.is_running():
+            running.append(self.workflow_page)
         if running:
             answer = QMessageBox.question(self, "Workflow running",
                                           "Stop the running workflow(s) and exit?")

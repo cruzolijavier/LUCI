@@ -70,7 +70,7 @@ def test_variant_visibility_and_required(window):
     assert not form.widgets["solvent"].isVisibleTo(form)
     assert page.pill.text() == "Coming soon" and not page.run_button.isEnabled()
     assert "--variant" in form.command() and "mlip" in form.command()
-    assert form.missing_required() == ["Reaction list (.txt)"]
+    assert form.missing_required() == ["Reactions (.txt or CSV)"]
 
 
 def test_input_mode_selects_variant(window):
@@ -377,3 +377,86 @@ def test_checked_inputs_fit_small_windows(window, app, tmp_path, size):
     for _ in range(3):
         app.processEvents()
     assert not scroll.horizontalScrollBar().isVisible()
+
+
+def test_workflow_page_builds_the_command(app, window, tmp_path):
+    csv_path = tmp_path / "mols.csv"
+    csv_path.write_text("code_name,smiles,bp_C\nethanol,CCO,78.4\npropanol,CCCO,97.2\n")
+    window.home.workflow_button.click()  # from the home page
+    assert window.is_workflows() and window.workflows_button.isChecked()
+    assert window.layer_list.currentRow() == -1  # no layer highlighted
+    page = window.workflow_page
+    page.choose(["smiles"], "pred")
+    assert page.route_list.count() == len(page.found) > 5
+    target = ["aqme_csearch", "morfeus", "robert"]
+    page.route_list.setCurrentRow(page.found.index(target))
+    assert page.route == target and page.diagram.routes[page.diagram.selected] == target
+    first = page.form_for("aqme_csearch")
+    assert first.mode_key() == "molecules"
+    first.input_widgets["molecules"].edit.setText(str(csv_path))
+    robert = page.form_for("robert")
+    robert.refresh_columns()  # ROBERT reads the columns of the first step's CSV
+    y = robert.widgets["y"]
+    y.setCurrentIndex(y.findData("bp_C"))
+    app.processEvents()
+    steps, inputs, output = page.steps()
+    assert inputs == ["--molecules", str(csv_path)] and output == ""
+    assert [s.program for s in steps] == target and "--y" in steps[2].flags
+    assert "bp_C" in steps[2].flags
+    text = page.command_text()
+    assert text.startswith("luci workflow --molecules") and "--step morfeus" in text
+    assert page.missing() == []
+    # Folding and unfolding the input section of a later step keeps its input rows hidden.
+    group = robert.input_stack.parentWidget()
+    while not isinstance(group, QtWidgets.QGroupBox):
+        group = group.parentWidget()
+    page.step_widgets[2].expand()
+    group.collapse()
+    group.expand()
+    app.processEvents()
+    assert not robert.input_stack.isVisibleTo(robert)
+    # Clicking a program in the diagram picks a route through it that keeps most of this one.
+    page._node_clicked("aqme_qdescp")
+    assert page.route == ["aqme_csearch", "aqme_qdescp", "robert"]
+    # Back to a layer.
+    window.layer_list.setCurrentRow(1)
+    assert not window.is_workflows() and window.stack.isVisible()
+
+
+def test_tutorials_have_every_screenshot():
+    from luci.gui.tutorials import TUTORIALS, frame_path, highlights
+    assert [t.key for t in TUTORIALS] == ["programs", "workflows", "assistant"]
+    for tutorial in TUTORIALS:
+        assert len(tutorial.steps) >= 5
+        for step in tutorial.steps:
+            key = tutorial.frame_key(step)
+            assert key in highlights(), key
+            for mode in ("dark", "light"):
+                assert frame_path(mode, key).is_file(), (mode, key)
+
+
+def test_tutorials_dialog_plays_and_reads(app, window):
+    from luci.gui.tutorials import step_duration
+    dialog = window.open_tutorials("workflows")
+    app.processEvents()
+    assert dialog.tutorial.key == "workflows" and dialog.index == 0
+    assert dialog.cards["workflows"].property("selected") == "true"
+    assert not dialog.view._pixmap.isNull()
+    dialog.next()
+    assert dialog.index == 1 and dialog.step_label.text() == f"STEP 2 OF {len(dialog.tutorial.steps)}"
+    dialog.previous()
+    assert dialog.index == 0 and not dialog.prev_button.isEnabled()
+    # Play: once a step has been on screen long enough, the next one comes.
+    dialog.toggle_play()
+    assert dialog.playing and dialog.play_button.text() == "Pause"
+    for _ in range(step_duration(dialog.tutorial.steps[0]) // dialog.TICK + 1):
+        dialog._tick()
+    assert dialog.index == 1 and dialog.playing
+    dialog.bar.jump.emit(4)
+    assert dialog.index == 4
+    # The manual shows every step and pauses the player.
+    dialog.manual_button.click()
+    assert dialog.pages.currentIndex() == 1 and not dialog.playing
+    dialog.choose("assistant")
+    assert dialog.index == 0 and dialog.tutorial.key == "assistant"
+    dialog.close()

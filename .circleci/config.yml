@@ -141,6 +141,10 @@ workflows:
           group: robert
           size: large
       - programs:
+          name: programs-workflow
+          group: workflow
+          size: large
+      - programs:
           name: programs-edboplus
           group: edboplus
       - programs:

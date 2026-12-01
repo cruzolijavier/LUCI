@@ -30,7 +30,7 @@ SECTIONS = (
     ("Next to the robot", (
         ("robot", "Assistant",
          "Opens and closes the chat. The ring turns amber while the assistant works. A grey robot "
-         "has no OpenAI key yet: add it in Tools > Settings."),
+         "has no API key yet: add yours (OpenAI, Claude, Gemini or Groq) in Tools > Settings."),
         ("switch", "CONTROL",
          "Off: the assistant explains and checks your inputs, nothing else. On: it can drive LUCI for "
          "you: open programs, fill the input and the options, save and load workflows. It presses Run "
@@ -38,8 +38,12 @@ SECTIONS = (
         ("help", "Help", "Shows this guide."),
     )),
     ("In the chat", (
+        ("model", "Model",
+         "The model you talk to: GPT-6 Luna by default, or any OpenAI, Claude, Gemini or Groq (free) "
+         "model whose API key is in Tools > Settings. \"Other model ID...\" takes any other model."),
         ("globe", "Web search",
-         "Orange = on: when a question needs it, the assistant searches the web and cites the sources."),
+         "Orange = on: when a question needs it, the assistant searches the web and cites the sources "
+         "(OpenAI models only)."),
         ("reload", "New conversation", "Starts a fresh chat; the assistant forgets the previous one."),
         ("close", "Close", "Hides the chat. Nothing is lost: the robot opens it again."),
         ("mic", "Dictate",
@@ -120,7 +124,22 @@ def _pictures() -> dict[str, list[QPixmap]]:
     pictures = {"robot": [_grab(robot)], "switch": [_grab(off), _grab(on)], "help": [_grab(help_button)]}
     for name in ("globe", "reload", "close", "mic", "send"):
         pictures[name] = [_button(name)]
+    pictures["model"] = [_model_box()]
     return pictures
+
+
+def _model_box() -> QPixmap:
+    """The chat's model dropdown, as the panel shows it."""
+    from PySide6.QtWidgets import QComboBox
+    from . import widgets
+    box = QComboBox()
+    box.setStyleSheet(widgets.style())
+    box.setObjectName("assistantModel")
+    box.addItem("Luna")
+    box.setFixedSize(80, 28)
+    box.style().unpolish(box)
+    box.style().polish(box)
+    return _grab(box)
 
 
 def render() -> QImage:

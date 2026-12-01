@@ -121,6 +121,9 @@ class InputMode:
     columns: tuple[tuple[str, str], ...] = STANDARD_COLUMNS
     keep_extra: bool = True
     name_flag: str = ""
+    # "reactions": the program reads a text file of "<id> <reaction SMILES>" lines (TS-tools).
+    # A CSV with code_name and reaction columns is accepted as well; LUCI writes the text file.
+    table: str = ""
 
 
 @dataclass(frozen=True)
@@ -238,6 +241,9 @@ class ProgramSpec:
     # "field" shows an Output directory row that follows the input.
     output: Literal["none", "field"] = "field"
     citation: str = ""
+    # Programs and methods it uses, cited in LUCI_data.dat when the run used them
+    # (registry.citations.Uses: always, or for some values of an option or variant).
+    uses: tuple = ()
     notes: str = ""
     # Names this program had in LUCI 0.1 saved workflows / CLI flags.
     legacy_keys: tuple[str, ...] = ()

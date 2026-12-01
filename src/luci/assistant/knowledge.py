@@ -34,7 +34,7 @@ LUCI (Layered Unified Computational Interfaces) is a desktop application (PySide
 
 THE WINDOW
 - Home page (when LUCI opens, and when the logo or the Home button is clicked): "Choose a layer", one card per layer listing its programs (coloured by state: green installed, blue update, red not for this system, dashed coming soon) and a search box to find a program by name (e.g. "AQME-CSEARCH"); clicking anywhere on a layer card opens the layer and clicking a program name opens it directly. Inside a layer or program, the "Home" button at the top of the sidebar goes back to this page.
-- Left sidebar (once a layer is open): the LUCI logo (click = home) and the six LAYERS and the six LAYERS, named after what the user gets back: LUCI-STRUCT (3D structures), LUCI-THERMO (energies), LUCI-REACT (transition states), LUCI-FEAT (descriptors), LUCI-PRED (models and predictions), LUCI-DESIGN (next experiments). With the input filter on, each layer shows "N of M match".
+- Left sidebar (once a layer is open): the LUCI logo (click = home), the "Workflows" button at the bottom (chains of programs, see WORKFLOWS) and the six LAYERS, named after what the user gets back: LUCI-STRUCT (3D structures), LUCI-THERMO (energies), LUCI-REACT (transition states), LUCI-FEAT (descriptors), LUCI-PRED (models and predictions), LUCI-DESIGN (next experiments). With the input filter on, each layer shows "N of M match".
 - Top bar "What do you have?": amber toggles SMILES, 3D structures, QM outputs, Reactions, CSV / tables, and "Clear". They hide the programs that cannot start from what the user has.
 - Layer landing page: title, one sentence, and a CARD per program: name, status pill, description, outlined input tags (and a purple "Iterative loop" tag for EDBO+, ScopeBO and BoReact), and the buttons Open, Install / Update, Uninstall. Status pills: "Installed" (green), "Not installed" (grey), "Update available" (a newer environment definition ships with this LUCI), "Coming soon" (code not public yet), and in red "Linux / WSL only" or "Not for this system" when the program cannot run on this computer.
 - Program page (after Open): "Back", "Uninstall", orange "Run" and red-outlined "Stop" buttons at the top; title with the status pill; caption "<layer> · <description>"; banners: orange "X is not installed yet (size). LUCI installs it in its own environment" with an Install button, grey-outlined notes ("Needs Gaussian 16...", program notes), red "Cannot run on this computer". Then the FORM, built from the program's description:
@@ -45,8 +45,8 @@ THE WINDOW
   · "Command preview": the exact LUCI command that Run executes, with a "Copy command" button.
   · "Execution console" at the bottom: the live output of the run; "[LUCI]" lines are LUCI's own messages.
 - Run: LUCI checks the input first (see STANDARD INPUTS), then runs the program in its environment and streams its output. Stop ends the run and everything it started (Windows: taskkill of the whole tree). Several programs can run at the same time on different pages.
-- Menus: File > Save workflow... / Load workflow... (a JSON with the layer, program and every field; LUCI 0.1 workflows load too) / Exit. Tools > Environments... (every environment with install / update / uninstall) and Tools > Settings... Help > About LUCI.
-- Tools > Settings: Gaussian 16 folder, ORCA folder, g-xTB executable (only Linux programs use them), Hugging Face token (UMA weights for FAMEX, ThermoMLIP and TS-tools MLIP), OpenAI API key (this assistant), Results folder (default for results), pixi executable (automatic otherwise), "Restricted network" (firewalls that block the conda/PyPI name mapping download).
+- Menus: File > Save workflow... / Load workflow... (a JSON with the layer, program and every field; LUCI 0.1 workflows load too) / Exit. Tools > Environments... (every environment with install / update / uninstall) and Tools > Settings... Help > Tutorials... (three short guided tours with the real screens: "Run a program", "Build a workflow" and "Use the assistant"; Play moves on by itself, Previous / Next go step by step, the bar jumps to a step, and "Read as manual" shows every step on one page) and Help > About LUCI. When someone is new to LUCI, suggest the tutorials.
+- Tools > Settings: Gaussian 16 folder, ORCA folder, g-xTB executable (only Linux programs use them), Hugging Face token (UMA weights for FAMEX, ThermoMLIP and TS-tools MLIP), OpenAI / Claude / Gemini / Groq API keys (this assistant; one is enough), Results folder (default for results), pixi executable (automatic otherwise), "Restricted network" (firewalls that block the conda/PyPI name mapping download).
 - Installing: the Install button opens a window with the progress (expected download size, a heartbeat every 15 s because pixi prints nothing while it works) and a Stop button. An interrupted install leaves the program "Not installed" and the next install cleans it.
 """
 
@@ -60,6 +60,8 @@ STANDARD INPUTS (the same in every program that starts from molecules or structu
 - In the window the check appears under the input as soon as it is chosen: a verdict ("40 molecules, 38 OK, 2 with errors"), "Problems only" toggle, a list (status, code_name, problem, line, SMILES; for folders: file and what LUCI does with it), the explanation of the selected row, and "Leave out the N with errors" (= --skip-invalid). "Check again" re-reads the file after editing it. Errors stop Run, with a dialog offering "Leave them out and run the rest".
 - After a run, LUCI lists the molecules or files that produced no result ("No result for 1 of 4 inputs: X. Look for their names in CSEARCH_data.dat to see why"): usually a SMILES the program could not read.
 - Paths with [ ] * ? confuse the programs (they read them as wildcards): LUCI refuses folders with them. ROBERT's inputs are copied to the output folder (ROBERT rejects paths with spaces); LUCI never overwrites a different file with the same name there.
+- Each program's own format still works: its own flags after "--" in the command line (or Advanced flags in the window), e.g. AQME's --input with a CSV whose column is SMILES; XYZ files for FAMEX, Morfeus, racerTS and DBSTEP; a molSimplify .inp file (input type "MolSimplify input file"); a molecule CSV in the program's own layout given as Molecules (ThermoMLIP's id,smiles: id is read as code_name); TS-tools' reaction .txt, or a CSV with code_name and reaction columns (LUCI writes the .txt).
+- LUCI_data.dat cites, for every run, the program and what it used in that run (RDKit or CREST in CSEARCH, the potential chosen in FAMEX or CMIN, xTB, autodE, Open Babel when LUCI converted structures...).
 """
 
 ENVIRONMENTS = """\
@@ -72,6 +74,16 @@ ENVIRONMENTS AND INSTALLATION
 - Linux only: TS-tools, ThermoMLIP, and CREST inside AQME (on Windows, CSEARCH works with RDKit; CREST is Linux/WSL only). Coming soon (code not public yet): TS-tools g-xTB, TS-tools MLIP, BoReact.
 - Typical install problems: no internet or a proxy (pixi cannot download; try "Restricted network" in Settings behind firewalls), Git missing (AQME, ROBERT), antivirus locking files (retry), very little disk space.
 - LUCI itself is installed with: python -m pip install -e ".[gui]" in the LUCI folder, and started with luci-gui (or python -m luci --gui).
+"""
+
+WORKFLOWS = """\
+WORKFLOWS (several programs in a row, one command)
+- In the window: the "Workflows" button at the bottom of the sidebar (or "Build a workflow" on the home page). The user ticks "What do you have?" (SMILES, 3D structures, QM outputs, Reactions, CSV / tables, Nothing yet) and "What do you want?" (3D structures, Energies, Transition states, Descriptors, Models and predictions, Next experiments). LUCI lists every chain of programs that gets there (Routes) and draws them as a flow diagram: grey arrows for every route, orange for the chosen one, a green dot on installed programs. Clicking a route or a program in the diagram chooses it. Below, one section per step with that program's usual form (the first step also has the input and the output folder; later steps read the previous step's results), the "Workflow command" and Run / Stop.
+- Command line: luci workflow [--molecules F.csv | --molecule S --code-name N | --structures DIR] [--output-dir PROJECT] [--dry-run] --step <program>[:variant] <its own flags> --step <program> <flags> ... e.g. luci workflow --molecules mols.csv --output-dir project --step aqme_csearch --program rdkit --sample 10 --step morfeus --descriptors "[sasa,dispersion]" --step robert --y yield
+- luci workflow --have smiles --want pred lists every route with the command that runs it.
+- Hand-over: 3D structures go to the next program as its --structures input (the previous step's folder). Descriptors (QDESCP, Morfeus, DBSTEP, Auto-QChem) go to ROBERT joined, by code_name, with the other columns of the molecule CSV (the measured property: put it in the CSV and give ROBERT --y <column>); conformers of a molecule are Boltzmann-averaged when the table has an energy column, else averaged. The table ROBERT gets is LUCI_PRED/ROBERT/<program>_descriptors_<y>.csv.
+- Allowed chains: conformers (CSEARCH, racerTS, MolSimplify) -> optimization (CMIN, FAMEX MINIMA) -> descriptors (QDESCP, DBSTEP, Morfeus) -> ROBERT; TS-tools -> FAMEX TS / racerTS / DBSTEP / Morfeus; racerTS (from TS structures) -> FAMEX TS; FAMEX TS -> DBSTEP / Morfeus.
+- Results: <project>/LUCI_<LAYER>/<Program>/ as usual; every step's LUCI_data.dat block has a "Workflow" line, and <project>/LUCI_workflows.dat has one block per workflow: route, the whole command line, each step with its folder, input and exit code, and every reference to cite. If a step fails, the workflow stops there.
 """
 
 COMMAND_LINE = """\
@@ -89,7 +101,7 @@ THE ASSISTANT (you)
 - The round orange robot at the bottom right of the window opens this chat; the small switch under it is CONTROL mode (orange = on); the "?" at the robot's left shows a picture explaining every button of the assistant (robot, CONTROL, web search, new conversation, close, dictate, send). The conversation is the same on every page.
 - Control OFF: you explain, check and advise. Control ON: you can drive the window (open layers and programs, choose the input type, fill the input, the options, the advanced flags and the output folder, read files, press Run when asked, wait for a run to finish and chain the next program), and create text files where the user says (molecule CSVs, structure and QM inputs, merged result tables) with write_file. The assistant only writes data/input formats (.csv, .tsv, .txt, .smi, .xyz, .sdf, .mol, .mol2, .pdb, .gjf, .com, .inp, .json, .yaml, .dat, .md), never scripts, never inside LUCI's environments, and never replaces a file it did not write itself.
 - Globe button (chat header): web search on/off. Microphone: dictation (the text stays in the box until sent). Reload button: new conversation.
-- The OpenAI key is in Tools > Settings > OpenAI API key (or openai_key.txt in the LUCI folder). Errors about the key or credit are fixed there or at platform.openai.com.
+- The assistant can run on several models, chosen in the dropdown under the chat title: OpenAI (GPT-6 Luna, the default, GPT-6.2 Sol, GPT-6.2 Astra), Claude (Haiku, Sonnet, Opus 5.5, Fable 5.2), Gemini (Gemini 4 Hydrogen, Argon, Neon, Carbon) and Groq's free tier (GPT-OSS 120B/20B, Qwen). "Other model..." accepts any model ID of those companies. Each user writes their own API keys in Tools > Settings (OpenAI, Claude, Gemini, Groq API key; one company is enough; also openai_key.txt, anthropic_key.txt, gemini_key.txt or groq_key.txt in the LUCI folder). Models of a company without a key appear greyed out. Web search (globe) works only with OpenAI models; dictation needs an OpenAI or Groq key. Groq's free tier allows about 8,000 tokens a minute, so big questions with Control on can hit its limit (wait a minute or turn Control off). Errors about a key or credit are fixed in Settings or on that company's website.
 """
 
 TROUBLESHOOTING = """\
@@ -230,6 +242,7 @@ def documents() -> list[tuple[str, str, str, str]]:
             ("standard_inputs", "app", "Standard inputs", STANDARD_INPUTS),
             ("environments", "app", "Environments and installation", ENVIRONMENTS),
             ("command_line", "app", "Command line", COMMAND_LINE),
+            ("workflows", "app", "Workflows", WORKFLOWS),
             ("troubleshooting", "app", "Common problems", TROUBLESHOOTING),
             ("assistant", "app", "The assistant", ASSISTANT)]
     for layer in LAYERS:
@@ -266,8 +279,24 @@ def scopes_for(program_key: str | None, layer_key: str | None) -> set[str]:
     return scopes
 
 
-def static_context(program_key: str | None, layer_key: str | None) -> str:
-    """Sent with every question on this screen (identical each time, so OpenAI caches it)."""
+def static_context(program_key: str | None, layer_key: str | None, compact: int = 0) -> str:
+    """Sent with every question on this screen (identical each time, so OpenAI caches it).
+
+    ``compact`` (characters) gives a small version for models with small per-minute limits
+    (Groq's free tier): the program index and the start of the page on screen.
+    """
+    if compact:
+        parts = [program_index()]
+        spec = next((p for p in PROGRAMS if p.key == program_key), None) if program_key else None
+        if spec is not None:
+            page = program_page(spec)
+            parts.append("THE PROGRAM ON SCREEN (start of its page; use program_details for the rest):\n"
+                         + (page if len(page) <= compact else page[:compact] + " ..."))
+        elif layer_key:
+            layer = next((l for l in LAYERS if l.key == layer_key), None)
+            if layer is not None:
+                parts.append(layer_page(layer)[:compact])
+        return "\n\n".join(parts)
     parts = [APP_MAP, STANDARD_INPUTS, ASSISTANT, program_index()]
     if layer_key:
         layer = next((l for l in LAYERS if l.key == layer_key), None)

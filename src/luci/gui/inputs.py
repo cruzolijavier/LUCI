@@ -426,7 +426,8 @@ class MoleculesInput(_CheckedInput):
         if not target.is_file():
             self._set_error(f"{path} does not exist.")
             return
-        self._start("Reading the molecules...", lambda: read_molecules(path))
+        columns = self.mode.columns
+        self._start("Reading the molecules...", lambda: read_molecules(path, columns))
 
     def show_result(self, molset: MoleculeSet) -> None:
         if not molset.file_ok:

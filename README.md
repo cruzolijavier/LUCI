@@ -142,6 +142,33 @@ luci conf --molsimplify --metal fe --ligands "['nh3']" --counts "[6]"     # -> s
 Saved workflows from LUCI 0.1 (`"module": "conf"`, `"backend": ...`) load in the
 new interface.
 
+## Workflows
+
+Several programs in a row, in one project folder, with one command. LUCI hands each
+step's results to the next one: 3D structures become the next program's
+`--structures` input; descriptor tables go to ROBERT joined (by code_name) with the
+measured values of the molecule CSV, conformers Boltzmann-averaged.
+
+```bash
+# Every chain from what you have to what you want, with the command for each
+luci workflow --have smiles --want pred
+
+# Run one: SMILES -> conformers -> descriptors -> model
+luci workflow --molecules mols.csv --output-dir project \
+    --step aqme_csearch --program rdkit --sample 10 \
+    --step morfeus --descriptors "[sasa,dispersion]" \
+    --step robert --y yield
+```
+
+Everything after `--step <program>` is that program's own flags. `--dry-run` shows what
+each step would run. Results go to `project/LUCI_<LAYER>/<Program>/` as usual; every
+step's block in `LUCI_data.dat` names the workflow, and `project/LUCI_workflows.dat`
+keeps one block per workflow: the route, the whole command, each step (folder, input,
+exit code) and every reference to cite. The chains LUCI allows are in
+`luci/workflows.py` (`FLOW`). In the window: the **Workflows** button in the sidebar (or
+**Build a workflow** on the home page) shows every route as a flow diagram, the chosen one
+in orange, with each step's form, the command and Run.
+
 ## Graphical interface
 
 - **Sidebar:** the six layers, each with what it delivers. With the input filter
@@ -164,6 +191,10 @@ new interface.
 - **Tools → Settings** holds what LUCI cannot install: Gaussian and ORCA folders,
   a g-xTB binary, a Hugging Face token for UMA weights, the default results
   folder, and a *restricted network* switch for firewalls.
+- **Help → Tutorials** has three guided tours made of real screenshots: *Run a program*,
+  *Build a workflow* and *Use the assistant*. *Play* moves on by itself (the part that
+  matters is outlined), *Previous* / *Next* (or the arrow keys) go step by step, and
+  *Read as manual* shows every step on one page.
 
 ## Assistant
 
@@ -224,6 +255,7 @@ python -m pip install -e ".[dev]"
 python -m pytest -m "not programs"          # fast tests (about a minute)
 python -m pytest -m programs                # real runs of every installed program
 QT_QPA_PLATFORM=offscreen python tools/gui_screenshots.py screenshots   # every screen at 4 sizes
+QT_QPA_PLATFORM=offscreen python tools/tutorial_frames.py               # redraw Help > Tutorials
 python tools/gen_programs_doc.py                                        # refresh docs/programs.md
 ```
 

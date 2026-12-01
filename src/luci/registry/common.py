@@ -57,7 +57,7 @@ CSV_FILTER = "CSV files (*.csv);;All files (*)"
 # Tables are CSV only: LUCI checks them and Excel workbooks break several programs.
 TABLE_FILTER = CSV_FILTER
 QM_FILTER = "QM outputs (*.log *.out *.extxyz);;All files (*)"
-REACTION_FILTER = "Reaction lists (*.txt);;All files (*)"
+REACTION_FILTER = "Reaction lists (*.txt *.csv);;All files (*)"
 
 # The column layout AQME reads (it also accepts lowercase smiles).
 AQME_COLUMNS = (("smiles", "SMILES"), ("code_name", "code_name"))
